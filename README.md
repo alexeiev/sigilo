@@ -1,10 +1,11 @@
 # <img src="frontend/src/sigilo-mark.png" width="56" height="56" align="center" alt=""> Sigilo
 
+[![Versão](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/alexeiev/sigilo/releases/tag/v1.0.0)
 [![Licença GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 [![CI](https://github.com/alexeiev/sigilo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alexeiev/sigilo/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8)](go.mod)
 [![API v1](https://img.shields.io/badge/API-v1-007ec6)](api/openapi.yaml)
-[![Chart Helm](https://img.shields.io/badge/chart-0.1.2-0f1689)](charts/sigilo/Chart.yaml)
+[![Chart Helm](https://img.shields.io/badge/chart-0.1.3-0f1689)](charts/sigilo/Chart.yaml)
 [![OpenShift](https://img.shields.io/badge/OpenShift-restricted--v2-cc0000)](docs/operations/INSTALL.md)
 
 **Segredos de visualização única** · Compartilhe uma senha ou um texto confidencial por um link temporário. O navegador ou o `sigiloctl` cifra o conteúdo antes de enviá-lo. Você pode revogar o link enquanto ele estiver ativo.
@@ -26,9 +27,9 @@ Baixe o executável da sua plataforma em [GitHub Releases](https://github.com/al
 
 | Sistema | Arquitetura | Arquivo |
 | --- | --- | --- |
-| Linux | AMD64 (x86-64) | `sigiloctl-linux-amd64` |
-| Linux | ARM64 (AArch64) | `sigiloctl-linux-arm64` |
-| macOS | ARM64 (Apple Silicon) | `sigiloctl-darwin-arm64` |
+| Linux | AMD64 (x86-64) | [`sigiloctl-linux-amd64`](https://github.com/alexeiev/sigilo/releases/latest/download/sigiloctl-linux-amd64) |
+| Linux | ARM64 (AArch64) | [`sigiloctl-linux-arm64`](https://github.com/alexeiev/sigilo/releases/latest/download/sigiloctl-linux-arm64) |
+| macOS | ARM64 (Apple Silicon) | [`sigiloctl-darwin-arm64`](https://github.com/alexeiev/sigilo/releases/latest/download/sigiloctl-darwin-arm64) |
 
 Para compilar a CLI a partir do código-fonte, use Go 1.27.5 na raiz do repositório. Os exemplos usam Bash e uma instância HTTPS já configurada.
 

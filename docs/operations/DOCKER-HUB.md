@@ -29,13 +29,14 @@ A publicação exige os testes, a verificação de credenciais, a validação da
 
    ```sh
    git fetch origin main --tags
-   git tag -a v1.2.3 origin/main -m "Sigilo v1.2.3"
-   git push origin refs/tags/v1.2.3
+   git tag -a v1.0.0 origin/main -m "Sigilo v1.0.0"
+   git push origin refs/tags/v1.0.0
    ```
 
 3. A CI verifica o formato da tag e se o commit pertence ao histórico de `origin/main`. Só uma nova tag de versão pode criar uma GitHub Release. A CI repete os testes e o build, extrai os binários da imagem testada e confere as plataformas, os hashes e a versão do executável Linux AMD64.
 4. Revise os resultados e o artefato `sbom` antes de aprovar a publicação no ambiente `dockerhub`. Os artefatos intermediários ficam disponíveis por sete dias. O job de publicação carrega as imagens sem recompilar, assina o manifesto SHA-256 com [Cosign](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/), envia as duas imagens com a tag de versão e assina cada digest.
-5. Depois das duas assinaturas de imagem, o job `release` cria a [GitHub Release](https://cli.github.com/manual/gh_release_create) com notas automáticas, os digests das imagens e cinco anexos. São os executáveis para Linux AMD64, Linux ARM64 e macOS ARM64, o manifesto e a assinatura. A opção `--verify-tag` exige que a tag já exista.
+5. Depois de assinar as duas imagens, a CI compara a versão com as releases estáveis já publicadas. Para a versão mais recente, atualiza `latest` nos dois repositórios e confere se cada digest coincide com o da tag de versão. Builds de PR não alteram `latest`. Em produção, use sempre os digests assinados.
+6. O job `release` cria a [GitHub Release](https://cli.github.com/manual/gh_release_create) com notas automáticas, os digests das imagens e cinco anexos. São os executáveis para Linux AMD64, Linux ARM64 e macOS ARM64, o manifesto e a assinatura. A opção `--verify-tag` exige que a tag já exista.
 
 Se alguma etapa falhar, confira o resumo da execução, os dois repositórios de imagens e eventuais rascunhos no GitHub. Não promova uma versão incompleta nem mova a tag. Investigue a causa antes de preparar uma nova versão.
 
@@ -47,7 +48,7 @@ Na mesma pasta, guarde o executável da sua plataforma, `sigiloctl-sha256.txt` e
 (
   set -euo pipefail
   repo=alexeiev/sigilo
-  versao=v1.2.3
+  versao=v1.0.0
   arquivo=sigiloctl-linux-arm64
   cosign verify-blob --bundle sigiloctl-sha256.sigstore.json \
     --certificate-identity "https://github.com/$repo/.github/workflows/ci.yml@refs/tags/$versao" \

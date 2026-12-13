@@ -2,5 +2,5 @@ apiVersion: v2
 name: sigilo
 description: Sigilo com primário único e stores voláteis dedicados
 type: application
-version: 0.1.2
-appVersion: "0.1.0"
+version: 0.1.3
+appVersion: "1.0.0"
