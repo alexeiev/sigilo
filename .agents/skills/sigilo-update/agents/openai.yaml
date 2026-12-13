@@ -1,0 +1,4 @@
+interface:
+  display_name: "Atualizar o Sigilo"
+  short_description: "Branches semânticas, testes em dev e promoção à main"
+  default_prompt: "Use $sigilo-update para preparar uma mudança no Sigilo e conduzir os PRs por dev e main."
