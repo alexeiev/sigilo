@@ -1,6 +1,28 @@
 apiVersion: v2
 name: sigilo
-description: Sigilo com primário único e stores voláteis dedicados
+description: Compartilhamento de segredos de uso único no Kubernetes e OpenShift
 type: application
-version: 0.1.4
+version: 0.2.0
 appVersion: "1.0.0"
+home: https://github.com/alexeiev/sigilo
+sources:
+  - https://github.com/alexeiev/sigilo
+maintainers:
+  - name: alexeiev
+    url: https://github.com/alexeiev
+keywords: [security, secrets, kubernetes, openshift, valkey]
+annotations:
+  artifacthub.io/displayName: Sigilo
+  artifacthub.io/provider: Sigilo
+  artifacthub.io/license: GPL-3.0
+  artifacthub.io/category: security
+  artifacthub.io/changes: |
+    - kind: added
+      description: Kubernetes, Ingress, TLSRoute e descoberta do domínio OpenShift
+    - kind: changed
+      description: Valores agrupados por assunto. Consulte a migração de 0.1.4.
+  artifacthub.io/images: |
+    - name: sigilo
+      image: docker.io/ceievfa/sigilo@sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60
+    - name: sigilo-valkey
+      image: docker.io/ceievfa/sigilo-valkey@sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2

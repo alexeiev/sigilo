@@ -1,41 +1,80 @@
-# Sigilo v1.0.0, linux/amd64. Verify both signed digests before updating.
-appImage:
-  repository: docker.io/ceievfa/sigilo
-  digest: "sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60"
-storeImage:
-  repository: docker.io/ceievfa/sigilo-valkey
-  digest: "sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2"
-originHost: sigilo.example.invalid
-route:
-  enabled: true
-  routerNamespace: openshift-ingress
-  destinationCA: ""
-postgres:
+global:
+  platform: kubernetes # kubernetes | openshift
+  # FQDN ou nome curto no OpenShift. Vazio usa o nome da release no OpenShift.
+  host: ""
+  # Para GitOps no OpenShift. Vazio permite consultar Ingress/cluster.
+  appsDomain: ""
+
+# Sigilo v1.0.0, linux/amd64. Use somente digests assinados.
+images:
+  app:
+    repository: docker.io/ceievfa/sigilo
+    digest: "sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60"
+  valkey:
+    repository: docker.io/ceievfa/sigilo-valkey
+    digest: "sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2"
+
+application:
+  replicas: 2
+  pdb:
+    enabled: true # false para homologação Single Node OpenShift
+  resources:
+    requests: {cpu: 100m, memory: 64Mi}
+    limits: {cpu: "1", memory: 256Mi}
+
+exposure:
+  # auto usa Route no OpenShift. No Kubernetes usa Ingress se className estiver definido.
+  type: auto # auto | none | route | ingress | gateway
+  route:
+    termination: passthrough # reencrypt exige a CA de destino
+    destinationCA: ""
+  ingress:
+    className: ""
+    controller: haproxy # haproxy (passthrough) | traefik (HTTPS)
+    tlsSecretName: ""
+    serversTransport: "" # Traefik, referência com CA e SNI verificados
+  gateway:
+    name: ""
+    namespace: "" # vazio usa o namespace da release
+    sectionName: "" # listener TLS Passthrough
+
+postgresql:
   namespace: sigilo-data
   podLabels:
     sigilo.io/postgres-primary: "true"
   port: 5432
-dns:
-  namespace: openshift-dns
-  podLabels:
-    dns.operator.openshift.io/daemonset-dns: default
-  # DNS Service port and the target port used by OpenShift DNS.
-  ports: [53, 5353]
-# Optional CIDRs for the approved IdP egress path. Empty means default deny.
-identityEgressCIDRs: []
-credentials:
-  gateway: sigilo-gateway-files
-  core: sigilo-core-files
-  payload: sigilo-payload-files
-  sessions: sigilo-sessions-files
-leaseConfigMap: sigilo-active-lease
-replicas: 2
-pdb:
-  enabled: true
-observability:
-  enabled: false
 
-# Explicit opt-in for the isolated development release.
-devIdentityAdministration:
-  enabled: false
-  bootstrapSecret: sigilo-dev-admin-bootstrap
+valkey:
+  payload:
+    maxMemoryMi: 512
+  sessions:
+    maxMemoryMi: 64
+
+network:
+  dns:
+    # Vazio usa CoreDNS no Kubernetes ou DNS do OpenShift.
+    namespace: ""
+    podLabels: {}
+    ports: []
+  ingress:
+    namespace: "" # obrigatório para Ingress e Gateway, openshift-ingress para Route
+    podLabels: {}
+  identityEgressCIDRs: [] # destinos HTTPS aprovados para o IdP
+
+security:
+  fsGroup: 1001 # Kubernetes. No OpenShift o grupo é atribuído pela SCC.
+  secrets:
+    gateway: sigilo-gateway-files
+    core: sigilo-core-files
+    payload: sigilo-payload-files
+    sessions: sigilo-sessions-files
+  leaseConfigMap: sigilo-active-lease
+
+observability:
+  enabled: false # requer PrometheusRule
+
+development:
+  identityAdministration:
+    enabled: false
+    bootstrapSecret: sigilo-dev-admin-bootstrap
+    providerSecret: sigilo-dev-provider-encryption
