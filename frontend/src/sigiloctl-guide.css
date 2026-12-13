@@ -1,0 +1,42 @@
+.sigilo-cli-guide {
+  display: grid;
+  gap: .75rem;
+  max-width: 76rem;
+}
+
+.sigilo-cli-example {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: .75rem;
+  background: var(--sigilo-panel);
+}
+
+.sigilo-cli-example h2 {
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+
+.sigilo-cli-example p {
+  color: var(--sigilo-muted);
+}
+
+.sigilo-cli-example pre {
+  max-width: 100%;
+  margin: 0;
+  overflow: auto;
+  padding: .85rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: .5rem;
+  background: var(--sigilo-canvas);
+  color: var(--sigilo-text);
+}
+
+.sigilo-cli-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}

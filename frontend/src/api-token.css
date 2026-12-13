@@ -1,0 +1,126 @@
+.sigilo-token-dialog {
+  width: min(38rem, calc(100% - 2rem));
+  max-height: 90dvh;
+  overflow: auto;
+  border-radius: 1.25rem;
+  padding: clamp(1.2rem, 3vw, 2rem);
+  color: var(--sigilo-text);
+}
+
+.sigilo-token-dialog::backdrop {
+  background: #101318ba;
+}
+
+.sigilo-token-dialog > p {
+  margin-block-start: 1rem;
+  color: var(--sigilo-muted);
+}
+
+.sigilo-token-form,
+.sigilo-token-form fieldset,
+.sigilo-token-list ul {
+  display: grid;
+  gap: .75rem;
+}
+
+.sigilo-token-form {
+  margin-block: 1rem;
+}
+
+.sigilo-token-heading,
+.sigilo-token-validity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+
+.sigilo-token-icon {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  aspect-ratio: 1;
+  border: 1px solid var(--sigilo-border);
+  border-radius: 50%;
+  color: var(--sigilo-accent);
+  background: var(--sigilo-canvas);
+}
+
+.sigilo-token-validity strong {
+  color: var(--sigilo-accent);
+}
+
+.sigilo-token-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: .45rem;
+}
+
+.sigilo-token-form legend {
+  margin-block-end: .55rem;
+  font-weight: 650;
+}
+
+.sigilo-token-form fieldset label {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: .55rem;
+  background: var(--sigilo-canvas);
+  cursor: pointer;
+}
+
+.sigilo-token-form input[type='checkbox'] {
+  accent-color: var(--sigilo-accent);
+}
+
+.sigilo-token-form .sigilo-token-primary {
+  --pf-v6-c-button--m-primary--BackgroundColor: var(--sigilo-accent);
+  --pf-v6-c-button--m-primary--hover--BackgroundColor: var(--sigilo-accent);
+  --pf-v6-c-button--m-primary--Color: var(--sigilo-canvas);
+  --pf-v6-c-button--m-primary--hover--Color: var(--sigilo-canvas);
+  border-radius: 2rem;
+}
+
+:root[data-theme='light'] .sigilo-token-form .sigilo-token-primary {
+  --pf-v6-c-button--m-primary--Color: #fff;
+  --pf-v6-c-button--m-primary--hover--Color: #fff;
+}
+
+.sigilo-token-form .sigilo-actions {
+  margin-block: .35rem;
+}
+
+.sigilo-token-dialog details {
+  padding-block-start: .85rem;
+  border-block-start: 1px solid var(--sigilo-border);
+}
+
+.sigilo-token-dialog summary {
+  color: var(--sigilo-accent);
+  cursor: pointer;
+}
+
+.sigilo-token-list ul {
+  margin-block: .75rem;
+}
+
+.sigilo-token-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  padding: .65rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: .6rem;
+}
+
+.sigilo-token-list li > div:first-child {
+  display: grid;
+  overflow-wrap: anywhere;
+}

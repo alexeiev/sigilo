@@ -1,0 +1,485 @@
+:root {
+  color-scheme: dark;
+  --sigilo-canvas: #17191e;
+  --sigilo-nav: #1c2028;
+  --sigilo-panel: #232831;
+  --sigilo-border: #3a424e;
+  --sigilo-text: #f1f3f5;
+  --sigilo-muted: #bbc5d2;
+  --sigilo-accent: #8edbc3;
+  --sigilo-masthead: #101318;
+  --sigilo-hover: #2b333d;
+}
+
+body {
+  margin: 0;
+  background: var(--sigilo-canvas);
+  color: var(--sigilo-text);
+}
+
+.sigilo-workspace {
+  display: grid;
+  min-height: 100dvh;
+  grid-template: auto 1fr / minmax(12rem, 15rem) minmax(0, 1fr);
+}
+
+:root[data-theme='dark'] .sigilo-workspace {
+  --sigilo-canvas: #15171c;
+  --sigilo-nav: #1e2128;
+  --sigilo-panel: #1e2128;
+  --sigilo-border: #343a44;
+  --sigilo-accent: #74d3ae;
+  --sigilo-hover: #294037;
+  background: var(--sigilo-canvas);
+}
+
+.sigilo-masthead {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  position: relative;
+  z-index: 1;
+  gap: .75rem;
+  padding: .875rem clamp(1rem, 4vw, 2rem);
+  border-bottom: 1px solid var(--sigilo-border);
+  background: var(--sigilo-masthead);
+}
+
+.sigilo-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  color: var(--sigilo-text);
+  font-family: var(--pf-t--global--font--family--heading);
+  font-size: 1.3rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sigilo-workspace-seal {
+  --sigilo-seal-size: 2rem;
+}
+
+.sigilo-seal {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--sigilo-seal-size, 3rem);
+  aspect-ratio: 1;
+  border-radius: 48% 52% 50% 50% / 51% 48% 52% 49%;
+  background: #74d3ae;
+  color: #13211d;
+  font-family: var(--pf-t--global--font--family--heading);
+  font-size: calc(var(--sigilo-seal-size, 3rem) / 2);
+  font-weight: 750;
+}
+
+.sigilo-seal::before {
+  content: '';
+  position: absolute;
+  inset: 14%;
+  border: 2px dotted currentColor;
+  border-radius: 50%;
+}
+
+.sigilo-navigation {
+  align-self: start;
+  min-width: 0;
+  margin: clamp(.85rem, 3vw, 2rem) 0 0 .875rem;
+  padding: .5rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: 1rem;
+  background: var(--sigilo-nav);
+}
+
+.sigilo-navigation nav {
+  display: grid;
+  gap: .3rem;
+}
+
+.sigilo-navigation a {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  min-height: 2.75rem;
+  padding: .55rem .65rem;
+  border: 1px solid transparent;
+  border-radius: .7rem;
+  color: var(--sigilo-muted);
+  line-height: 1.25;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.sigilo-navigation a svg {
+  flex: 0 0 1.125rem;
+}
+
+.sigilo-navigation a:hover {
+  background: var(--sigilo-hover);
+  color: var(--sigilo-text);
+}
+
+.sigilo-navigation .sigilo-current {
+  border-color: var(--sigilo-accent);
+  background: var(--sigilo-hover);
+  color: var(--sigilo-accent);
+  font-weight: 650;
+}
+
+.sigilo-shell {
+  min-width: 0;
+  padding: clamp(1.25rem, 4vw, 3rem);
+}
+
+.sigilo-dashboard {
+  width: 100%;
+  max-width: 96rem;
+}
+
+.sigilo-shell h1 {
+  margin-block-end: 1.25rem;
+}
+
+.sigilo-panel {
+  border: 1px solid var(--sigilo-border);
+  border-radius: .75rem;
+  background: var(--sigilo-panel);
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.sigilo-form, .sigilo-actions {
+  margin-block: 1rem;
+}
+
+.sigilo-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.sigilo-form > button {
+  justify-self: start;
+}
+
+.sigilo-actions {
+  display: flex;
+  gap: .75rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.sigilo-actions .sigilo-actions {
+  margin: 0;
+}
+
+.sigilo-select {
+  width: 100%;
+  min-height: 2.25rem;
+  padding-inline: .5rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: .25rem;
+  color: inherit;
+  background: var(--sigilo-nav);
+}
+
+:where(.sigilo-workspace, .sigilo-recipient) :focus-visible {
+  outline: 2px solid var(--sigilo-accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 42rem) {
+  .sigilo-workspace {
+    grid-template: auto auto 1fr / minmax(0, 1fr);
+  }
+
+  .sigilo-navigation {
+    margin: .75rem .875rem 0;
+  }
+
+  .sigilo-navigation nav {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --sigilo-canvas: #f2f5f8;
+  --sigilo-nav: #fff;
+  --sigilo-panel: #fff;
+  --sigilo-border: #b6c1cb;
+  --sigilo-text: #1d2732;
+  --sigilo-muted: #475a69;
+  --sigilo-accent: #1d775e;
+  --sigilo-masthead: #f9fbfc;
+  --sigilo-hover: #e2eee9;
+}
+
+.sigilo-toolbar {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
+.sigilo-toolbar-item {
+  position: relative;
+}
+
+.sigilo-tool, .sigilo-account {
+  min-height: 2.5rem;
+  color: var(--sigilo-text);
+}
+
+.sigilo-create-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1em;
+  block-size: 1em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.sigilo-create-icon::before,
+.sigilo-create-icon::after {
+  content: '';
+  grid-area: 1 / 1;
+  inline-size: .5em;
+  block-size: 1px;
+  background-color: currentColor;
+}
+
+.sigilo-create-icon::after {
+  transform: rotate(90deg);
+}
+
+.sigilo-account span {
+  display: inline-block;
+  max-width: min(22vw, 14rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+  margin-inline: .5rem;
+}
+
+.sigilo-notification-count {
+  position: absolute;
+  pointer-events: none;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  font-size: .7rem;
+  min-width: 1rem;
+  text-align: center;
+  border-radius: 1rem;
+  background: var(--sigilo-accent);
+  color: var(--sigilo-masthead);
+}
+
+.sigilo-popover {
+  position: absolute;
+  inset-block-start: calc(100% + .5rem);
+  inset-inline-end: 0;
+  width: min(18rem, 75vw);
+  max-height: 22rem;
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: .65rem;
+  background: var(--sigilo-panel);
+  box-shadow: 0 .5rem 1.5rem #0003;
+}
+
+.sigilo-popover :is(p, ul) {
+  margin-block: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.sigilo-popover li {
+  padding-block: .4rem;
+  border-bottom: 1px solid var(--sigilo-border);
+}
+
+.sigilo-workspace.sigilo-collapsed {
+  grid-template-columns: 4.75rem minmax(0, 1fr);
+}
+
+.sigilo-collapsed .sigilo-navigation {
+  padding: .375rem;
+}
+
+.sigilo-collapsed .sigilo-navigation a {
+  justify-content: center;
+  padding-inline: .3rem;
+}
+
+.sigilo-collapsed .sigilo-navigation a span {
+  display: none;
+}
+
+.sigilo-dashboard:focus {
+  outline: none;
+}
+
+.sigilo-filter {
+  max-width: 18rem;
+  display: grid;
+  gap: .35rem;
+}
+
+@media (max-width: 42rem) {
+  .sigilo-workspace.sigilo-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sigilo-collapsed .sigilo-navigation nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .sigilo-collapsed .sigilo-navigation a {
+    width: 2.75rem;
+  }
+
+  .sigilo-popover {
+    position: fixed;
+    inset-block-start: 3.75rem;
+    inset-inline-end: .75rem;
+  }
+}
+
+.sigilo-identity {
+  display: grid;
+  gap: var(--pf-t--global--spacer--md);
+}
+
+.sigilo-identity dd {
+  overflow-wrap: anywhere;
+  margin-block-end: var(--pf-t--global--spacer--sm);
+}
+
+.sigilo-masthead .sigilo-tool {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  padding: 0;
+}
+
+.sigilo-tool .pf-v6-c-button__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  line-height: 1;
+}
+
+.sigilo-notifications {
+  width: min(21rem, calc(100vw - 1.5rem));
+}
+
+.sigilo-notifications-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.sigilo-notifications-header > span,
+.sigilo-notification-icon {
+  display: grid;
+  place-items: center;
+  min-inline-size: 1.65rem;
+  block-size: 1.65rem;
+  padding-inline: .25rem;
+  border-radius: 50%;
+  color: var(--sigilo-accent);
+  background: var(--sigilo-hover);
+}
+
+.sigilo-notifications p {
+  color: var(--sigilo-muted);
+}
+
+.sigilo-notifications ul {
+  display: grid;
+  gap: .5rem;
+  padding: 0;
+}
+
+.sigilo-notifications li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: .625rem;
+  padding: .625rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: .5rem;
+}
+
+.sigilo-notifications li[data-kind='error'] .sigilo-notification-icon {
+  color: var(--pf-t--global--text--color--status--danger--default, var(--sigilo-text));
+  background: transparent;
+}
+
+.sigilo-notifications time {
+  display: block;
+  margin-block-start: .2rem;
+  color: var(--sigilo-muted);
+  font-size: .75rem;
+}
+
+@media (max-width: 40rem) {
+  .sigilo-notifications {
+    position: fixed;
+    inset: 4.5rem .75rem auto;
+    width: auto;
+  }
+}
+
+
+.sigilo-account-popover {
+  display: grid;
+  gap: .4rem;
+  padding: .5rem;
+}
+
+.sigilo-account-identity {
+  display: grid;
+  gap: .2rem;
+  padding: .55rem .65rem;
+  overflow-wrap: anywhere;
+}
+
+.sigilo-account-identity small {
+  color: var(--sigilo-muted);
+}
+
+.sigilo-account-popover .sigilo-account-entry {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  gap: .5rem;
+  padding: .55rem .65rem;
+  border-radius: .45rem;
+  color: var(--sigilo-text);
+  text-align: start;
+}
+
+.sigilo-account-popover .sigilo-account-entry:hover,
+.sigilo-account-popover .sigilo-account-entry:focus-visible {
+  background: var(--sigilo-hover);
+}
+
+.sigilo-account-entry .pf-v6-c-button__icon {
+  margin: 0;
+  color: var(--sigilo-accent);
+}
+
+.sigilo-account-footer {
+  padding-block-start: .4rem;
+  border-block-start: 1px solid var(--sigilo-border);
+}

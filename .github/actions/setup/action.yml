@@ -1,0 +1,19 @@
+name: Preparar o Sigilo
+description: Instala as versões de Go, Node e npm usadas pelos builds locais.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+        package-manager-cache: false
+    - shell: bash
+      run: |
+        npm install --global "npm@$(node -p "require('./frontend/package.json').engines.npm")" --ignore-scripts --no-audit --no-fund
+        make deps
+        go mod download
+        go mod verify

@@ -1,0 +1,3 @@
+# Single-node OpenShift homologation. Keep the two co-located application replicas.
+pdb:
+  enabled: false

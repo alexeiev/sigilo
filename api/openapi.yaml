@@ -1,0 +1,1298 @@
+openapi: 3.1.1
+info:
+  title: Sigilo API
+  version: 0.1.0-proposed
+  description: |
+    Contrato preliminar. UI e API HTTPS na mesma origem. Todas as respostas destes paths,
+    inclusive respostas de borda, usam Cache-Control no-store e Referrer-Policy no-referrer.
+    Não repetir automaticamente criação ou consumo. Sem CORS cross-origin, logs de corpos
+    ou valores de Authorization, Cookie, query de callback ou URL completa.
+    Bearer é um PAT de escopo restrito ou um access token Keycloak de perfil explicitamente
+    habilitado para a audiência desta API. consumption_token é capacidade no JSON de consumo.
+    Endpoints administrativos e gestão de PAT exigem sessão BFF.
+    Cookie de sessão e Bearer simultâneos são rejeitados antes de buscar recursos.
+    Operações mutáveis iniciadas por navegador exigem Origin da aplicação. Com sessão,
+    exigem X-CSRF-Token de GET /api/v1/csrf. Para clientes sem cookies, Bearer usa escopo
+    e grant local. Origin ausente é aceito para clientes CLI sem cookie.
+servers:
+  - url: https://sigilo.example.com
+    description: Origem sintética
+paths:
+  /api/v1/secrets:
+    post:
+      operationId: createSecret
+      summary: Criar link a partir de envelope cifrado
+      x-sigilo-scopes: ['secrets:create']
+      x-sigilo-body-limit-bytes: 24576
+      security:
+        - bffSession: []
+          csrf: []
+        - apiBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSecret'
+            example:
+              crypto_version: 1
+              algorithm: AES-256-GCM
+              nonce: ICEiIyQlJicoKSor
+              ciphertext: gVPBGQD3z9xDY9_a94cAc900LYMMBA
+              ttl_seconds: 3600
+              access_policy: authenticated
+      responses:
+        '201':
+          description: Ativação confirmada. Capacidade apresentada uma única vez.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedSecret'
+              example:
+                id: b27479ae-bb70-43ea-a72d-32a84abb877d
+                consumption_token: oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8
+                url: https://sigilo.example.com/s
+                expires_at: '2026-12-08T13:00:00Z'
+                ttl_seconds: 3600
+                status: active
+                maximum_views: 1
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      operationId: listMySecrets
+      summary: Listar metadados próprios
+      x-sigilo-scopes: ['secrets:read']
+      security:
+        - bffSession: []
+        - apiBearer: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/HistoryState'
+        - $ref: '#/components/parameters/CreatedFrom'
+        - $ref: '#/components/parameters/CreatedTo'
+        - $ref: '#/components/parameters/ExpiresFrom'
+        - $ref: '#/components/parameters/ExpiresTo'
+      responses:
+        '200':
+          description: Página de metadados próprios
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/SecretMetadata'}
+                  next_cursor: {$ref: '#/components/schemas/CursorValue'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/secrets/consumptions:
+    get:
+      operationId: listMyRecentConsumptions
+      summary: Listar os dez consumos mais recentes dos links próprios dentro da retenção
+      security: [{bffSession: []}]
+      responses:
+        '200':
+          description: Identificadores de metadados e horário do consumo autorizado
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 10
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, consumed_at]
+                  properties:
+                    id: {$ref: '#/components/schemas/UUID'}
+                    consumed_at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/secrets/summary:
+    get:
+      operationId: getMyLinkSummary
+      summary: Contar links próprios por estado efetivo
+      x-sigilo-scopes: ['secrets:read']
+      security:
+        - bffSession: []
+        - apiBearer: []
+      responses:
+        '200':
+          description: Total criado e contagens de metadados próprios por estado
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [created, active, consumed, expired, revoked]
+                properties:
+                  created: {type: integer, minimum: 0}
+                  active: {type: integer, minimum: 0}
+                  consumed: {type: integer, minimum: 0}
+                  expired: {type: integer, minimum: 0}
+                  revoked: {type: integer, minimum: 0}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/secrets/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      operationId: getMySecret
+      summary: Consultar metadados de um link próprio
+      x-sigilo-scopes: ['secrets:read']
+      security:
+        - bffSession: []
+        - apiBearer: []
+      responses:
+        '200':
+          description: Metadados do link
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SecretMetadata'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: revokeSecret
+      summary: Revogar link próprio ou qualquer link via sessão Admin
+      description: Preserva trilha e retorna 204 para recurso conhecido e já efetivamente terminal dentro da autorização.
+      x-sigilo-scopes: ['secrets:revoke']
+      security:
+        - bffSession: []
+          csrf: []
+        - apiBearer: []
+      responses:
+        '204': {description: Revogação confirmada ou estado já terminal}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/secrets/consume:
+    post:
+      operationId: consumeSecret
+      summary: Revelar envelope uma única vez
+      description: |
+        Única operação que retorna envelope. Sem GET ou HEAD para esta ação.
+        Links públicos aceitam pedidos anônimos. Links autenticados exigem uma identidade
+        humana com grant recipient. Use uma sessão BFF com CSRF ou um access token de IdP
+        destinado à API Sigilo, associado a uma identidade humana e com escopo secrets:consume.
+        PATs e access tokens de identidades de serviço não autorizam consumo.
+        Para credencial ausente e link autenticado, retornar o mesmo 404 que para token
+        desconhecido, terminal, inelegível ou payload ausente. 401/403 referem-se somente
+        à credencial apresentada ou a controles avaliados sem consultar o token de consumo.
+        503 pode ocorrer após estado terminal. O cliente não deve repetir automaticamente.
+      x-sigilo-scopes: ['secrets:consume']
+      x-sigilo-body-limit-bytes: 1024
+      security:
+        - {}
+        - bffSession: []
+          csrf: []
+        - idpAccessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [consumption_token]
+              properties:
+                consumption_token: {$ref: '#/components/schemas/ConsumptionToken'}
+            example:
+              consumption_token: oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8
+      responses:
+        '200':
+          description: Envelope retornado somente após autorização durável confirmada
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Envelope'}
+              example:
+                crypto_version: 1
+                algorithm: AES-256-GCM
+                nonce: ICEiIyQlJicoKSor
+                ciphertext: gVPBGQD3z9xDY9_a94cAc900LYMMBA
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404':
+          description: Indisponível. Mesmo formato e código público para todos os estados não reveláveis.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+              example:
+                type: urn:sigilo:problem:link-unavailable
+                title: Link unavailable
+                status: 404
+                code: link_unavailable
+                correlation_id: 0e1bee43-9c70-4b9d-9e09-7b6dcf30cfb6
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/policies:
+    get:
+      operationId: getEffectivePolicy
+      summary: Consultar opções efetivas de criação
+      x-sigilo-scopes: ['secrets:create']
+      security:
+        - bffSession: []
+        - apiBearer: []
+      responses:
+        '200':
+          description: Limites efetivos para o chamador com autorização de criação
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ttl_min_seconds, ttl_default_seconds, ttl_max_seconds, custom_ttl_enabled, max_plaintext_bytes, access_policies, maximum_views]
+                properties:
+                  ttl_min_seconds: {$ref: '#/components/schemas/TTL'}
+                  ttl_default_seconds: {$ref: '#/components/schemas/TTL'}
+                  ttl_max_seconds: {$ref: '#/components/schemas/TTL'}
+                  custom_ttl_enabled: {type: boolean}
+                  max_plaintext_bytes: {$ref: '#/components/schemas/MaxPlaintext'}
+                  access_policies:
+                    type: array
+                    uniqueItems: true
+                    items: {$ref: '#/components/schemas/AccessPolicy'}
+                  maximum_views: {type: integer, const: 1}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/policies:
+    get:
+      operationId: getAdminPolicy
+      summary: Consultar política e ETag
+      x-sigilo-roles: [Admin]
+      security:
+        - bffSession: []
+      responses:
+        '200': {$ref: '#/components/responses/PolicyVersion'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    put:
+      operationId: updatePolicy
+      summary: Substituir política com controle de versão
+      description: Exige min ≤ default ≤ max. Habilitar públicos depende da permissão operacional do ambiente. Desligar invalida a época pública anterior permanentemente.
+      x-sigilo-roles: [Admin]
+      security:
+        - bffSession: []
+          csrf: []
+      parameters:
+        - in: header
+          name: If-Match
+          required: true
+          description: ETag forte individual devolvido na leitura. Wildcard e lista não são aceitos.
+          schema: {type: string, pattern: '^"p[1-9][0-9]{0,18}"$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PolicySettings'}
+      responses:
+        '200': {$ref: '#/components/responses/PolicyVersion'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '412': {$ref: '#/components/responses/StaleVersion'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '428': {$ref: '#/components/responses/PreconditionRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/secrets:
+    get:
+      operationId: listAuditedSecrets
+      summary: Listar metadados de links de todos os criadores
+      x-sigilo-roles: [Admin, Auditor]
+      security: [{bffSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/HistoryState'
+        - $ref: '#/components/parameters/CreatedFrom'
+        - $ref: '#/components/parameters/CreatedTo'
+        - $ref: '#/components/parameters/ExpiresFrom'
+        - $ref: '#/components/parameters/ExpiresTo'
+        - $ref: '#/components/parameters/HistoryCreator'
+        - $ref: '#/components/parameters/HistoryCreatorId'
+      responses:
+        '200':
+          description: Histórico de metadados, sem capacidades de consumo
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/AuditedLink'}}
+                  next_cursor: {$ref: '#/components/schemas/CursorValue'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/secrets/creators:
+    get:
+      operationId: rankSecretCreators
+      summary: Contar links por criador nos filtros aplicados
+      x-sigilo-roles: [Admin, Auditor]
+      security: [{bffSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/HistoryState'
+        - $ref: '#/components/parameters/CreatedFrom'
+        - $ref: '#/components/parameters/CreatedTo'
+        - $ref: '#/components/parameters/ExpiresFrom'
+        - $ref: '#/components/parameters/ExpiresTo'
+        - $ref: '#/components/parameters/HistoryCreator'
+        - $ref: '#/components/parameters/HistoryCreatorId'
+      responses:
+        '200':
+          description: Histórico de metadados, sem capacidades de consumo
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 10
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, name, provider, count]
+                  properties:
+                    id: {$ref: '#/components/schemas/UUID'}
+                    name: {type: string}
+                    provider: {$ref: '#/components/schemas/ProviderId'}
+                    count: {type: integer, minimum: 1}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/audit:
+    get:
+      operationId: listAuditEvents
+      summary: Consultar auditoria saneada
+      x-sigilo-roles: [Admin, Auditor]
+      security:
+        - bffSession: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: event_type
+          in: query
+          schema: {$ref: '#/components/schemas/AuditEventType'}
+        - name: from
+          in: query
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Página de eventos dentro da retenção
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/AuditEvent'}
+                  next_cursor: {$ref: '#/components/schemas/CursorValue'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/statistics:
+    get:
+      operationId: getAdminStatistics
+      summary: Consultar indicadores agregados quando habilitados
+      x-sigilo-roles: [Admin, Auditor]
+      security:
+        - bffSession: []
+      responses:
+        '200':
+          description: Contagens agregadas de eventos retidos na janela informada
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [from, to, created, consume_authorized, revoked, expired]
+                properties:
+                  from: {type: string, format: date-time}
+                  to: {type: string, format: date-time}
+                  created: {type: integer, minimum: 0}
+                  consume_authorized: {type: integer, minimum: 0}
+                  revoked: {type: integer, minimum: 0}
+                  expired: {type: integer, minimum: 0}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/tokens:
+    post:
+      operationId: issuePAT
+      summary: Emitir PAT próprio com sessão humana revalidada
+      description: Restringir os escopos aos grants atuais do principal. Exibir token uma única vez.
+      security:
+        - bffSession: []
+          csrf: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scopes, ttl_seconds]
+              properties:
+                scopes: {$ref: '#/components/schemas/PATScopes'}
+                ttl_seconds: {type: integer, minimum: 300, maximum: 31536000, description: Limite de 365 dias no perfil dev e de 30 dias nos demais perfis.}
+      responses:
+        '201':
+          description: PAT emitido
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [metadata, pat]
+                properties:
+                  metadata: {$ref: '#/components/schemas/PATMetadata'}
+                  pat:
+                    type: string
+                    minLength: 48
+                    maxLength: 48
+                    pattern: '^sgp1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+                    description: Credencial Bearer para API. Sufixo base64url canônico de 32 bytes.
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      operationId: listMyPATs
+      summary: Listar metadados dos PATs próprios
+      security:
+        - bffSession: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Página de metadados de PATs
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/PATMetadata'}
+                  next_cursor: {$ref: '#/components/schemas/CursorValue'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/tokens/options:
+    get:
+      operationId: getPATOptions
+      summary: Consultar os escopos permitidos e o limite de validade de um PAT próprio
+      security: [{bffSession: []}]
+      responses:
+        '200':
+          description: Opções de emissão conforme a política efetiva
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [scopes, max_ttl_seconds]
+                properties:
+                  scopes:
+                    type: array
+                    uniqueItems: true
+                    maxItems: 3
+                    items: {type: string, enum: ['secrets:create', 'secrets:read', 'secrets:revoke']}
+                  max_ttl_seconds: {type: integer, enum: [2592000, 31536000]}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/tokens/{id}:
+    delete:
+      operationId: revokePAT
+      summary: Revogar PAT próprio
+      security:
+        - bffSession: []
+          csrf: []
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '204': {description: Revogação confirmada ou PAT próprio já revogado}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/me:
+    get:
+      operationId: getCurrentPrincipal
+      summary: Identidade normalizada e papéis
+      description: |
+        Aceita sessão BFF válida ou access token de IdP destinado à API Sigilo.
+        Para Bearer, exigir API habilitada, ao menos um escopo reconhecido
+        (secrets:create, secrets:read, secrets:revoke ou secrets:consume)
+        e principal ativo com grant local de criação, leitura, revogação ou destinatário.
+        PAT válido retorna 403 para qualquer combinação de escopos, sem dados de identidade.
+      security:
+        - bffSession: []
+        - idpAccessToken: []
+      responses:
+        '200':
+          description: Identidade atual, sem credenciais ou claims brutos
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, provider, kind, roles, recipient]
+                properties:
+                  id: {$ref: '#/components/schemas/UUID'}
+                  provider: {$ref: '#/components/schemas/ProviderId'}
+                  display_name: {type: string, maxLength: 160, description: Nome de apresentação opcional da sessão federada}
+                  kind: {type: string, enum: [human, service]}
+                  roles:
+                    type: array
+                    uniqueItems: true
+                    items: {type: string, enum: [User, Automation, Admin, Auditor]}
+                  recipient: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/auth/providers:
+    get:
+      operationId: listLoginProviders
+      summary: Listar opções habilitadas para login
+      security: []
+      responses:
+        '200':
+          description: Identificadores públicos para seleção do provedor
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, kind]
+                  properties:
+                    id: {$ref: '#/components/schemas/ProviderId'}
+                    kind: {type: string, enum: [openshift, keycloak, oidc, ibm, local]}
+                    label: {type: string, maxLength: 80}
+                    bootstrap: {type: boolean}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/local/bootstrap:
+    post:
+      operationId: bootstrapLocalAdministrator
+      summary: Criar a conta administrativa local uma única vez no perfil dev
+      description: Exige um Origin igual ao da aplicação e a chave de instalação entregue pelo operador.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password, bootstrap_key]
+              properties:
+                username: {type: string, const: admin}
+                password: {type: string, minLength: 15, maxLength: 1024, format: password, writeOnly: true}
+                bootstrap_key: {type: string, pattern: '^[A-Za-z0-9_-]{43}$', writeOnly: true}
+      responses:
+        '204': {description: Conta criada e sessão emitida}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/local/login:
+    post:
+      operationId: loginLocalAdministrator
+      summary: Autenticar a conta administrativa local no perfil dev
+      description: Exige um Origin igual ao da aplicação.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: {type: string, const: admin}
+                password: {type: string, minLength: 1, maxLength: 1024, format: password, writeOnly: true}
+      responses:
+        '204': {description: Sessão emitida}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/users:
+    get:
+      operationId: listManagedUsers
+      summary: Listar contas humanas vinculadas ao Sigilo no dev
+      x-sigilo-roles: [Admin]
+      security: [{bffSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: search
+          in: query
+          schema: {type: string, minLength: 1, maxLength: 160}
+      responses:
+        '200':
+          description: Página de utilizadores
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ManagedUser'}}
+                  next_cursor: {$ref: '#/components/schemas/CursorValue'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/users/{user}/auditor:
+    put:
+      operationId: setUserAuditorRole
+      summary: Atribuir ou retirar o papel Auditor de uma conta vinculada
+      x-sigilo-roles: [Admin]
+      security: [{bffSession: [], csrf: []}]
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/UUID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [granted]
+              properties:
+                granted: {type: boolean}
+      responses:
+        '204': {description: Papel atualizado ou já no estado pedido}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/authentication/providers:
+    get:
+      operationId: listAdminLoginProviders
+      summary: Listar perfis de login preparados e seu estado de verificação
+      security:
+        - bffSession: []
+      responses:
+        '200':
+          description: Perfis disponíveis para administração
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, source, kind, issuer, client_id, callback, enabled, tested, blocked, ca_uploaded]
+                  properties:
+                    source:
+                      anyOf:
+                        - $ref: '#/components/schemas/ProviderId'
+                        - {type: string, const: ''}
+                    ca_uploaded: {type: boolean}
+                    id: {$ref: '#/components/schemas/ProviderId'}
+                    kind: {type: string, enum: [openshift, keycloak, oidc, ibm]}
+                    label: {type: string, maxLength: 80}
+                    issuer: {type: string, format: uri}
+                    client_id: {type: string}
+                    callback: {type: string, format: uri}
+                    enabled: {type: boolean}
+                    tested: {type: boolean}
+                    blocked: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/authentication/providers/{provider}:
+    put:
+      operationId: updateLoginProvider
+      summary: Alterar o nome no seletor ou habilitar ou desabilitar um provedor
+      security:
+        - bffSession: []
+          csrf: []
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [label, enabled]
+              properties:
+                label: {type: string, minLength: 1, maxLength: 80}
+                enabled: {type: boolean}
+      responses:
+        '204': {description: Estado atualizado}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '412': {description: A configuração atual exige um teste de login bem-sucedido}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: deleteLoginProvider
+      summary: Remover o provedor do seletor e recusar sessões associadas
+      security: [{bffSession: [], csrf: []}]
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+      responses:
+        '204': {description: Provedor removido}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/authentication/providers/sources:
+    get:
+      operationId: listProviderSources
+      summary: Listar conexões preparadas pelo operador
+      security: [{bffSession: []}]
+      responses:
+        '200':
+          description: Emissores confiáveis, cliente provisionado e disponibilidade de edição da credencial
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, kind, issuer, client_id, credential_editable]
+                  properties:
+                    id: {$ref: '#/components/schemas/ProviderId'}
+                    kind: {type: string, enum: [openshift, keycloak, oidc, ibm]}
+                    issuer: {type: string, format: uri}
+                    client_id: {type: string}
+                    credential_editable: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/authentication/providers/{provider}/create:
+    post:
+      operationId: createLoginProvider
+      summary: Criar perfil de login desabilitado
+      security: [{bffSession: [], csrf: []}]
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProviderConnection'}
+      responses:
+        '204': {description: Perfil gravado}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '412': {description: Conflito com um perfil ou callback reservado}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/authentication/providers/{provider}/connection:
+    put:
+      operationId: editLoginProviderConnection
+      summary: Editar a ligação de um provedor
+      security: [{bffSession: [], csrf: []}]
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProviderConnection'}
+      responses:
+        '204': {description: Perfil gravado}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '412': {description: Conflito com um perfil ou callback reservado}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/authentication/providers/{provider}/test:
+    post:
+      operationId: startAdminLoginProviderTest
+      summary: Iniciar login de ensaio vinculado à sessão do administrador
+      security:
+        - bffSession: []
+          csrf: []
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+      responses:
+        '200':
+          description: URL HTTPS do login de ensaio
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [location]
+                properties:
+                  location: {type: string, format: uri}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/csrf:
+    get:
+      operationId: getCsrfToken
+      summary: Obter valor CSRF da sessão em memória
+      security:
+        - bffSession: []
+      responses:
+        '200':
+          description: Valor sincronizador vinculado à sessão, sem armazenamento persistente no cliente
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [csrf_token]
+                properties:
+                  csrf_token: {type: string, minLength: 43, maxLength: 43, pattern: '^[A-Za-z0-9_-]{43}$'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/login/{provider}:
+    get:
+      operationId: startSSO
+      summary: Iniciar Authorization Code com provedor habilitado
+      description: Criar transação e cookie pré-login. O destino posterior é fixo. Sem parâmetro de retorno.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+      responses:
+        '303':
+          description: Redirecionamento ao IdP HTTPS preconfigurado
+          headers:
+            Location:
+              schema: {type: string, format: uri}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/login-recipient/{provider}:
+    get:
+      operationId: startRecipientSSO
+      summary: Iniciar login numa aba auxiliar para o destinatário
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+      responses:
+        '303':
+          description: Redirecionamento ao provedor HTTPS. O sucesso no callback volta à página fixa de conclusão.
+          headers:
+            Location:
+              schema: {type: string, format: uri}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/callback/{provider}:
+    get:
+      operationId: completeSSO
+      summary: Callback OAuth ou OIDC com response_mode query
+      description: Exigir state e um entre code e error. Validar binding e issuer quando previsto pelo perfil. Consumir a transação uma vez e nunca refletir query.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+        - {name: state, in: query, required: true, schema: {type: string, maxLength: 128}}
+        - {name: code, in: query, schema: {type: string, maxLength: 4096}}
+        - {name: iss, in: query, schema: {type: string, format: uri, maxLength: 1024}}
+        - {name: error, in: query, schema: {type: string, maxLength: 128}}
+      responses:
+        '303':
+          description: Cookie rotacionado na autenticação válida, ou UI de erro genérico, com Location fixo
+          headers:
+            Location:
+              schema: {type: string, format: uri-reference}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/logout:
+    post:
+      operationId: endSession
+      summary: Invalidar sessão BFF
+      security:
+        - bffSession: []
+          csrf: []
+      responses:
+        '204': {description: Sessão local invalidada e cookie removido}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    bffSession:
+      type: apiKey
+      in: cookie
+      name: __Host-sigilo
+      description: Sessão opaca HttpOnly Secure SameSite=Lax. Uso web.
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Valor sincronizador e Origin para mutações com sessão.
+    idpAccessToken:
+      type: http
+      scheme: bearer
+      description: Apenas access token de IdP validado para a API Sigilo. Não aceitar PAT, ID token ou capability de consumo.
+    apiBearer:
+      type: http
+      scheme: bearer
+      description: Access token destinado à API Sigilo ou PAT próprio conforme escopo. Nunca ID token ou capability de consumo.
+  headers:
+    NoStore:
+      required: true
+      schema: {type: string, const: no-store}
+  parameters:
+    HistoryState:
+      name: status
+      in: query
+      schema: {type: string, enum: [active, consumed, expired, revoked, unviewed]}
+    HistoryCreator:
+      name: creator
+      in: query
+      schema: {type: string, minLength: 1, maxLength: 160}
+    HistoryCreatorId:
+      name: creator_id
+      in: query
+      schema: {$ref: '#/components/schemas/UUID'}
+    CreatedFrom:
+      name: created_from
+      in: query
+      description: Limite inferior inclusivo de criação
+      schema: {type: string, format: date-time}
+    CreatedTo:
+      name: created_to
+      in: query
+      description: Limite superior exclusivo de criação
+      schema: {type: string, format: date-time}
+    ExpiresFrom:
+      name: expires_from
+      in: query
+      description: Limite inferior inclusivo de validade
+      schema: {type: string, format: date-time}
+    ExpiresTo:
+      name: expires_to
+      in: query
+      description: Limite superior exclusivo de validade
+      schema: {type: string, format: date-time}
+    ResourceId: {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/UUID'}}
+    Cursor: {name: cursor, in: query, schema: {$ref: '#/components/schemas/CursorValue'}}
+    Limit: {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+    Provider: {name: provider, in: path, required: true, schema: {$ref: '#/components/schemas/ProviderId'}}
+  responses:
+    BadRequest: {description: Entrada inválida sem eco de valores, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    Unauthorized:
+      description: Credencial ausente ou inválida. Challenge Bearer para operações que o aceitam.
+      headers:
+        WWW-Authenticate:
+          schema: {type: string, examples: ['Bearer realm="sigilo"']}
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
+    Forbidden: {description: 'Operação negada por grant, escopo, política global, Origin ou CSRF', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    NotFound: {description: Recurso indisponível nesta autorização, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    TooLarge: {description: Tamanho excede limite global ou limite efetivo do envelope, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    UnsupportedMedia: {description: Content-Type ou Content-Encoding não suportado, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    RateLimited:
+      description: Pedido rejeitado por quota antes da operação.
+      headers:
+        Retry-After:
+          description: Segundos restantes na janela da quota.
+          required: true
+          schema: {type: integer, minimum: 1, maximum: 60}
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
+    Unavailable: {description: 'Dependência indisponível, operação de resultado incerto ou segurança operacional não comprovada. Sem Retry-After para criação ou consumo', content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    StaleVersion: {description: Versão da política não corresponde a If-Match, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    PreconditionRequired: {description: Enviar If-Match, content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
+    PolicyVersion:
+      description: Política atual
+      headers:
+        ETag:
+          required: true
+          schema: {type: string, pattern: '^"p[1-9][0-9]{0,18}"$'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/PolicySettings'}
+  schemas:
+    UUID: {type: string, format: uuid}
+    ManagedUser:
+      type: object
+      additionalProperties: false
+      required: [id, display_name, provider, enabled, roles, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        display_name: {type: string, maxLength: 160}
+        provider: {$ref: '#/components/schemas/ProviderId'}
+        enabled: {type: boolean}
+        roles: {type: array, uniqueItems: true, items: {type: string, enum: [User, Automation, Admin, Auditor]}}
+        created_at: {type: string, format: date-time}
+    ProviderConnection:
+      type: object
+      additionalProperties: false
+      required: [label, issuer, client_id, callback]
+      oneOf:
+        - required: [source]
+          properties: {source: {$ref: '#/components/schemas/ProviderId'}}
+          not:
+            anyOf:
+              - required: [kind]
+              - required: [ca_pem]
+        - required: [kind]
+          properties: {source: {type: string, const: ''}}
+      properties:
+        label: {type: string, minLength: 1, maxLength: 80}
+        source: {type: string, pattern: '^([a-z][a-z0-9-]{0,31})?$'}
+        kind: {type: string, enum: [keycloak, oidc, ibm]}
+        ca_pem:
+          type: string
+          maxLength: 16384
+          writeOnly: true
+          description: Bundle opcional de certificados de CA em PEM. Omitir preserva a CA do mesmo emissor. Enviar vazio seleciona a confiança do sistema.
+        issuer: {type: string, format: uri, maxLength: 1024}
+        client_id: {type: string, minLength: 1, maxLength: 256}
+        callback: {type: string, format: uri, maxLength: 1024}
+        client_secret:
+          type: string
+          format: password
+          maxLength: 2048
+          writeOnly: true
+          description: Credencial OIDC do perfil de login. O limite é de 2048 bytes. Omitir ou enviar vazio preserva a credencial para o mesmo cliente.
+    ProviderId: {type: string, pattern: '^[a-z][a-z0-9-]{0,31}$'}
+    CursorValue: {type: string, minLength: 1, maxLength: 1024, pattern: '^[A-Za-z0-9_-]+$'}
+    TTL: {type: integer, minimum: 300, maximum: 86400}
+    MaxPlaintext: {type: integer, minimum: 1, maximum: 16384}
+    AccessPolicy: {type: string, enum: [public, authenticated]}
+    LinkStatus: {type: string, enum: [active, consumed, expired, revoked]}
+    CryptoVersion: {type: integer, const: 1}
+    Algorithm: {type: string, const: AES-256-GCM}
+    Nonce:
+      type: string
+      minLength: 16
+      maxLength: 16
+      pattern: '^[A-Za-z0-9_-]{16}$'
+      description: 12 bytes em base64url sem padding.
+    Ciphertext:
+      type: string
+      minLength: 23
+      maxLength: 21867
+      pattern: '^[A-Za-z0-9_-]+$'
+      description: C seguido da tag GCM, 17 a 16.400 bytes, base64url canônico sem padding. Aplicar limite administrativo em bytes decodificados.
+    ConsumptionToken:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+      description: 32 bytes em base64url canônico sem padding. Somente na criação 201 e no JSON de consumo.
+    Envelope:
+      type: object
+      additionalProperties: false
+      required: [crypto_version, algorithm, nonce, ciphertext]
+      properties:
+        crypto_version: {$ref: '#/components/schemas/CryptoVersion'}
+        algorithm: {$ref: '#/components/schemas/Algorithm'}
+        nonce: {$ref: '#/components/schemas/Nonce'}
+        ciphertext: {$ref: '#/components/schemas/Ciphertext'}
+    CreateSecret:
+      type: object
+      additionalProperties: false
+      required: [crypto_version, algorithm, nonce, ciphertext, access_policy]
+      properties:
+        crypto_version: {$ref: '#/components/schemas/CryptoVersion'}
+        algorithm: {$ref: '#/components/schemas/Algorithm'}
+        nonce: {$ref: '#/components/schemas/Nonce'}
+        ciphertext: {$ref: '#/components/schemas/Ciphertext'}
+        ttl_seconds:
+          $ref: '#/components/schemas/TTL'
+          description: Omitir para usar o default corrente. Valor explícito é recusado quando customização está desligada.
+        access_policy: {$ref: '#/components/schemas/AccessPolicy'}
+    CreatedSecret:
+      type: object
+      additionalProperties: false
+      required: [id, consumption_token, url, expires_at, ttl_seconds, status, maximum_views]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        consumption_token: {$ref: '#/components/schemas/ConsumptionToken'}
+        url:
+          type: string
+          format: uri
+          pattern: '^https://[^/?#@]+/s$'
+          description: URL base configurada da mesma origem, com path /s e sem fragmento ou credencial.
+        expires_at: {type: string, format: date-time}
+        ttl_seconds: {$ref: '#/components/schemas/TTL'}
+        status: {type: string, const: active}
+        maximum_views: {type: integer, const: 1}
+    SecretMetadata:
+      type: object
+      additionalProperties: false
+      required: [id, status, created_at, expires_at, access_policy, policy_version, maximum_views]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        status: {$ref: '#/components/schemas/LinkStatus'}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        terminal_at: {type: string, format: date-time}
+        access_policy: {$ref: '#/components/schemas/AccessPolicy'}
+        policy_version: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
+        maximum_views: {type: integer, const: 1}
+    AuditedLink:
+      type: object
+      additionalProperties: false
+      required: [id, status, created_at, expires_at, access_policy, policy_version, maximum_views, creator]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        status: {$ref: '#/components/schemas/LinkStatus'}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        terminal_at: {type: string, format: date-time}
+        access_policy: {$ref: '#/components/schemas/AccessPolicy'}
+        policy_version: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
+        maximum_views: {type: integer, const: 1}
+        creator:
+          type: object
+          additionalProperties: false
+          required: [id, name, provider]
+          properties:
+            id: {$ref: '#/components/schemas/UUID'}
+            name: {type: string}
+            provider: {$ref: '#/components/schemas/ProviderId'}
+    PolicySettings:
+      type: object
+      additionalProperties: false
+      required: [ttl_min_seconds, ttl_default_seconds, ttl_max_seconds, custom_ttl_enabled, max_plaintext_bytes, public_enabled, api_enabled, audit_retention_days]
+      properties:
+        ttl_min_seconds: {$ref: '#/components/schemas/TTL'}
+        ttl_default_seconds: {$ref: '#/components/schemas/TTL'}
+        ttl_max_seconds: {$ref: '#/components/schemas/TTL'}
+        custom_ttl_enabled: {type: boolean}
+        max_plaintext_bytes: {$ref: '#/components/schemas/MaxPlaintext'}
+        public_enabled: {type: boolean}
+        api_enabled: {type: boolean}
+        audit_retention_days: {type: integer, minimum: 1, maximum: 365, default: 90}
+    PATScopes:
+      type: array
+      minItems: 1
+      maxItems: 3
+      uniqueItems: true
+      items: {type: string, enum: ['secrets:create', 'secrets:read', 'secrets:revoke']}
+    PATMetadata:
+      type: object
+      additionalProperties: false
+      required: [id, scopes, created_at, expires_at]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        scopes: {$ref: '#/components/schemas/PATScopes'}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+    AuditEventType:
+      type: string
+      enum: [secret.created, secret.consume_authorized, secret.revoked, secret.expired, auth.login_succeeded, auth.login_failed, auth.denied, auth.logout, auth.provider_enabled, auth.provider_disabled, auth.provider_test_succeeded, auth.provider_created, auth.provider_updated, auth.provider_deleted, policy.updated, iam.updated, iam.auditor_granted, iam.auditor_revoked, token.created, token.revoked, recovery.invalidate]
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [event_id, occurred_at, event_type, outcome, correlation_id]
+      properties:
+        event_id: {$ref: '#/components/schemas/UUID'}
+        occurred_at: {type: string, format: date-time}
+        event_type: {$ref: '#/components/schemas/AuditEventType'}
+        outcome: {type: string, enum: [succeeded, denied, failed]}
+        principal_id: {$ref: '#/components/schemas/UUID'}
+        resource_id: {$ref: '#/components/schemas/UUID'}
+        correlation_id: {$ref: '#/components/schemas/UUID'}
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, correlation_id]
+      description: RFC 9457, type e title fixos associados ao code. Sem detail, instance ou valor de entrada.
+      properties:
+        type: {type: string, format: uri, pattern: '^urn:sigilo:problem:'}
+        title: {type: string, maxLength: 80}
+        status: {type: integer, minimum: 400, maximum: 599}
+        code:
+          type: string
+          enum: [invalid_request, invalid_credentials, forbidden, not_found, link_unavailable, request_too_large, unsupported_media, stale_version, precondition_required, rate_limited, unavailable]
+        correlation_id: {$ref: '#/components/schemas/UUID'}

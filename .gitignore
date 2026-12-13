@@ -1,0 +1,14 @@
+.build/
+frontend/dist/
+frontend/node_modules/
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.dsn
+*.kubeconfig
+__pycache__/
+.DS_Store
+/sigiloctl

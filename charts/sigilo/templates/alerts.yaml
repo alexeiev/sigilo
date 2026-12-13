@@ -1,0 +1,30 @@
+{{- if .Values.observability.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-availability
+spec:
+  groups:
+    - name: {{ .Release.Name }}-availability
+      rules:
+        - alert: SigiloServiceUnavailable
+          expr: |
+            kube_deployment_status_replicas_available{namespace={{ .Release.Namespace | quote }},deployment=~{{ printf "%s-(gateway|core)" .Release.Name | quote }}} < 1
+            and on(namespace, deployment)
+            kube_deployment_spec_replicas{namespace={{ .Release.Namespace | quote }}} > 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: Gateway ou Secret Service sem réplica disponível
+        - alert: SigiloVolatileStoreUnavailable
+          expr: |
+            kube_statefulset_status_replicas_ready{namespace={{ .Release.Namespace | quote }},statefulset=~{{ printf "%s-(payload|sessions)" .Release.Name | quote }}} < 1
+            and on(namespace, statefulset)
+            kube_statefulset_replicas{namespace={{ .Release.Namespace | quote }}} > 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: Store volátil sem réplica pronta
+{{- end }}

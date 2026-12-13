@@ -1,0 +1,164 @@
+.sigilo-overview {
+  --sigilo-chart-viewed: var(--sigilo-accent);
+  --sigilo-chart-pending: #e8c680;
+  --sigilo-chart-unavailable: #c2b2dc;
+  display: grid;
+  gap: clamp(1.25rem, 3vw, 2rem);
+  max-width: 78rem;
+}
+
+:root[data-theme='light'] .sigilo-overview {
+  --sigilo-chart-pending: #8a5a16;
+  --sigilo-chart-unavailable: #725295;
+}
+
+.sigilo-overview .sigilo-panel {
+  border-radius: 1.4rem;
+  padding: clamp(1.1rem, 2.7vw, 2rem);
+}
+
+.sigilo-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+  gap: .875rem;
+}
+
+.sigilo-metric {
+  --metric-color: var(--sigilo-accent);
+}
+
+.sigilo-metric.pendingViews {
+  --metric-color: var(--sigilo-chart-pending);
+}
+
+.sigilo-metric.unavailableViews {
+  --metric-color: var(--sigilo-chart-unavailable);
+}
+
+.sigilo-metric dt {
+  display: grid;
+  gap: .85rem;
+  color: var(--sigilo-muted);
+}
+
+.sigilo-metric-icon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  aspect-ratio: 1;
+  border: 1px solid var(--sigilo-border);
+  border-radius: 50%;
+  color: var(--metric-color);
+  background: var(--sigilo-canvas);
+}
+
+.sigilo-metric dd,
+.sigilo-chart-center strong {
+  font-family: var(--pf-t--global--font--family--heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.sigilo-metric dd {
+  margin: .25rem 0 0;
+  font-size: clamp(1.9rem, 4vw, 2.6rem);
+  font-weight: 750;
+  line-height: 1.2;
+}
+
+.sigilo-chart-panel h2 {
+  margin-block-end: .75rem;
+}
+
+.sigilo-chart-layout {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1fr);
+  gap: clamp(1rem, 4vw, 3rem);
+  align-items: center;
+}
+
+.sigilo-chart {
+  position: relative;
+  width: min(100%, 20rem);
+  margin: auto;
+}
+
+.sigilo-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sigilo-chart circle:not(:first-child) {
+  cursor: pointer;
+}
+
+.sigilo-chart-center {
+  position: absolute;
+  inset: 30%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.sigilo-chart-center strong {
+  font-size: clamp(1.5rem, 4vw, 2.75rem);
+  line-height: 1.2;
+}
+
+.sigilo-chart-center span {
+  font-size: .9rem;
+  color: var(--sigilo-muted);
+}
+
+.sigilo-legend-row {
+  display: grid;
+  grid-template-columns: .75rem minmax(0, 1fr) auto minmax(3.2rem, auto);
+  align-items: center;
+  gap: .65rem;
+  width: 100%;
+  padding: .7rem .75rem;
+  margin-block: .45rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: .75rem;
+  background: var(--sigilo-canvas);
+  color: var(--sigilo-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.sigilo-legend-row:hover,
+.sigilo-legend-row[aria-pressed='true'] {
+  border-color: var(--sigilo-accent);
+  background: var(--sigilo-hover);
+}
+
+.sigilo-legend-row span:last-child {
+  text-align: end;
+  color: var(--sigilo-muted);
+}
+
+.sigilo-swatch {
+  width: .75rem;
+  height: .75rem;
+  border-radius: 50%;
+  background: var(--sigilo-chart-viewed);
+}
+
+.pendingViews .sigilo-swatch { background: var(--sigilo-chart-pending); }
+.unavailableViews .sigilo-swatch { background: var(--sigilo-chart-unavailable); }
+
+.sigilo-legend .pf-v6-c-button.pf-m-link {
+  color: var(--sigilo-accent);
+}
+
+@media (max-width: 58rem) {
+  .sigilo-chart-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sigilo-statistics-period {
+  margin-block-start: .5rem;
+  color: var(--sigilo-muted);
+}

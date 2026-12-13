@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+root=$(cd "$(dirname "$0")/../.." && pwd -P)
+tmp=$(mktemp -d /tmp/sigilo-platform.XXXXXX)
+cluster="sigilo-g4-$(printf '%s' "${tmp##*.}" | tr '[:upper:]' '[:lower:]')"
+cleanup_platform() {
+  kind delete cluster --name "$cluster" >/dev/null 2>&1 || true
+  find "$tmp" -depth -delete
+}
+trap cleanup_platform EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+namespace=sigilo
+chart="$root/charts/sigilo"
+digest="sha256:$(printf '%064d' 1)"
+store_digest="sha256:$(printf '%064d' 2)"
+image_args=(--set-string "appImage.digest=$digest" --set-string "storeImage.digest=$store_digest")
+node_image=kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+
+helm lint "$chart" --strict "${image_args[@]}"
+helm lint "$chart" --strict -f "$chart/values-sno.yaml" "${image_args[@]}"
+helm template sigilo "$chart" --namespace "$namespace" "${image_args[@]}" \
+  --set observability.enabled=true > "$tmp/all.yaml"
+helm template sigilo "$chart" --namespace "$namespace" "${image_args[@]}" \
+  -f "$chart/values-sno.yaml" --set observability.enabled=true > "$tmp/sno.yaml"
+helm template sigilo "$chart" --namespace "$namespace" "${image_args[@]}" \
+  -f "$chart/values-sno.yaml" --set route.enabled=false > "$tmp/kubernetes.yaml"
+for configured in "appImage.digest=$digest" "storeImage.digest=$store_digest"; do
+  if helm template sigilo "$chart" --namespace "$namespace" --set-string "$configured" >/dev/null 2>&1; then
+    printf 'Chart rendered without both required image digests\n' >&2
+    exit 1
+  fi
+done
+
+(
+  cd "$root/frontend"
+  node --input-type=module - "$tmp" <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { parseAllDocuments, stringify } from 'yaml';
+
+const root = process.argv[2];
+function readResources(file) {
+  return parseAllDocuments(readFileSync(root + '/' + file, 'utf8')).map(doc => {
+    assert.equal(doc.errors.length, 0);
+    return doc.toJS();
+  });
+}
+
+const standard = readResources('all.yaml');
+const resources = readResources('sno.yaml');
+const isPdb = resource => resource.kind === 'PodDisruptionBudget';
+assert.deepEqual(standard.filter(isPdb).map(resource => resource.metadata.name).sort(), ['sigilo-core', 'sigilo-gateway']);
+assert.equal(resources.some(isPdb), false);
+assert.deepEqual(resources, standard.filter(resource => !isPdb(resource)));
+const routes = resources.filter(r => r.kind === 'Route');
+assert.equal(routes.length, 1);
+assert.deepEqual(routes[0].spec, {
+  host: 'sigilo.example.invalid',
+  to: { kind: 'Service', name: 'sigilo-gateway' },
+  port: { targetPort: 'https' },
+  tls: { termination: 'passthrough', insecureEdgeTerminationPolicy: 'None' }
+});
+const alerts = resources.find(r => r.kind === 'PrometheusRule');
+assert.equal(alerts.spec.groups[0].rules.length, 2);
+writeFileSync(root + '/alerts.yaml', stringify(alerts.spec));
+const deny = resources.find(r => r.kind === 'NetworkPolicy' && r.metadata.name === 'sigilo-default-deny');
+assert.deepEqual(deny.spec, { podSelector: {}, policyTypes: ['Ingress', 'Egress'] });
+assert.equal(resources.some(r => r.kind === 'Secret' || r.kind === 'PersistentVolumeClaim'), false);
+
+const workloads = resources.filter(r => ['Deployment', 'StatefulSet'].includes(r.kind));
+assert.equal(workloads.length, 4);
+for (const workload of workloads) {
+  const {metadata, spec} = workload.spec.template;
+  assert.equal(spec.automountServiceAccountToken, false);
+  assert.equal(spec.securityContext.runAsUser, undefined);
+  const container = spec.containers[0];
+  assert.match(container.image, /@sha256:[a-f0-9]{64}$/);
+  assert.equal(container.securityContext.readOnlyRootFilesystem, true);
+  if (workload.kind === 'StatefulSet') {
+    assert.equal(workload.spec.replicas, 1);
+    assert.equal(workload.spec.volumeClaimTemplates, undefined);
+    assert.equal(spec.volumes.find(v => v.name === 'volatile').emptyDir.medium, 'Memory');
+    const config = resources.find(r => r.kind === 'ConfigMap' && r.metadata.name === workload.metadata.name);
+    for (const setting of ['port 0', 'tls-auth-clients yes', 'appendonly no', 'save ""', 'maxmemory-policy noeviction']) {
+      assert.ok(config.data['valkey.conf'].split('\n').includes(setting));
+    }
+  }
+  writeFileSync(root + '/' + workload.metadata.name + '.json', JSON.stringify({
+    apiVersion: 'v1', kind: 'Pod',
+    metadata: { name: workload.metadata.name, labels: metadata.labels },
+    spec
+  }));
+}
+writeFileSync(root + '/policies.json', JSON.stringify({
+  apiVersion: 'v1', kind: 'List',
+  items: resources.filter(r => r.kind === 'NetworkPolicy' && r.metadata.name !== 'sigilo-router')
+}));
+for (const [component, port] of Object.entries({gateway: 8443, core: 9443, payload: 6379, sessions: 6379, intruder: 8443})) {
+  const name = 'network-' + component;
+  writeFileSync(root + '/' + name + '.json', JSON.stringify({
+    apiVersion: 'v1', kind: 'Pod',
+    metadata: {
+      name,
+      labels: {'app.kubernetes.io/instance': 'sigilo', 'app.kubernetes.io/component': component, 'sigilo-test': 'network'}
+    },
+    spec: {
+      automountServiceAccountToken: false,
+      securityContext: {runAsNonRoot: true, runAsUser: 1000830000, seccompProfile: {type: 'RuntimeDefault'}},
+      containers: [{
+        name: 'tcp',
+        image: 'docker.io/library/node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c',
+        command: ['node', '-e', "require('node:net').createServer(socket => socket.end('sigilo-test')).listen(" + port + ",'0.0.0.0')"],
+        readinessProbe: {tcpSocket: {port}},
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ['ALL']}}
+      }]
+    }
+  }));
+}
+const unsafe = JSON.parse(readFileSync(root + '/sigilo-core.json'));
+unsafe.metadata.name = 'sigilo-negative-admission';
+unsafe.spec.containers[0].securityContext.privileged = true;
+unsafe.spec.containers[0].securityContext.allowPrivilegeEscalation = true;
+writeFileSync(root + '/negative.json', JSON.stringify(unsafe));
+JS
+)
+
+if [[ -n "${SIGILO_PROMTOOL:-}" ]]; then
+  "$SIGILO_PROMTOOL" check rules "$tmp/alerts.yaml"
+fi
+kind create cluster --name "$cluster" --kubeconfig "$tmp/kubeconfig" --image "$node_image" --wait 55s
+kube() { kubectl --kubeconfig "$tmp/kubeconfig" "$@"; }
+kube create namespace "$namespace"
+kube label namespace "$namespace" pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=v1.36
+# The referenced ServiceAccounts must exist for direct Pod admission.
+for role in gateway core payload sessions; do
+  kube -n "$namespace" create serviceaccount "sigilo-$role"
+done
+kube -n "$namespace" apply --server-side --dry-run=server -f "$tmp/kubernetes.yaml"
+for role in gateway core payload sessions; do
+  kube -n "$namespace" create --dry-run=server -f "$tmp/sigilo-$role.json"
+done
+if kube -n "$namespace" create --dry-run=server -f "$tmp/negative.json" > "$tmp/denied.log" 2>&1; then
+  printf 'Restricted admission accepted a privileged Pod\n' >&2
+  exit 1
+fi
+grep -q 'violates PodSecurity "restricted' "$tmp/denied.log" || { cat "$tmp/denied.log" >&2; exit 1; }
+printf 'Plataforma: dois PDBs no padrão, nenhum no perfil SNO, Route passthrough e admissão restricted dos quatro Pods em kind.\n'
+
+for role in gateway core payload sessions intruder; do
+  kube -n "$namespace" create -f "$tmp/network-$role.json"
+done
+kube -n "$namespace" wait --for=condition=Ready pod --selector=sigilo-test=network --timeout=45s
+pod_ip() { kube -n "$namespace" get "pod/network-$1" -o jsonpath='{.status.podIP}'; }
+core_ip=$(pod_ip core)
+payload_ip=$(pod_ip payload)
+sessions_ip=$(pod_ip sessions)
+tcp() {
+  kube -n "$namespace" exec "network-$1" -- node -e '
+    const client = require("node:net").connect({host: process.argv[1], port: Number(process.argv[2])});
+    client.setTimeout(800);
+    client.on("data", data => process.exit(data.toString() === "sigilo-test" ? 0 : 44));
+    client.on("timeout", () => process.exit(42));
+    client.on("error", err => process.exit(["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(err.code) ? 42 : 43));
+  ' "$2" "$3"
+}
+for endpoint in "$core_ip 9443" "$payload_ip 6379" "$sessions_ip 6379"; do
+  read -r address port <<< "$endpoint"
+  tcp intruder "$address" "$port"
+done
+kube -n "$namespace" apply -f "$tmp/policies.json"
+network_blocked() {
+  local status=0
+  tcp "$@" >/dev/null 2>&1 || status=$?
+  [[ "$status" == 42 ]]
+}
+for attempt in {1..15}; do
+  if network_blocked intruder "$core_ip" 9443; then break; fi
+  sleep 0.5
+done
+tcp gateway "$core_ip" 9443
+tcp gateway "$sessions_ip" 6379
+tcp core "$payload_ip" 6379
+network_blocked intruder "$core_ip" 9443
+network_blocked intruder "$payload_ip" 6379
+network_blocked gateway "$payload_ip" 6379
+network_blocked core "$sessions_ip" 6379
+printf 'G4: em kind, políticas aplicadas permitiram pares autorizados e bloquearam tráfego cruzado e intruso.\n'

@@ -1,0 +1,210 @@
+name: CI
+run-name: ${{ github.ref_type == 'tag' && 'Release' || 'CI' }} · ${{ github.ref_name }}
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Testes (${{ matrix.suite }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [verify, test-core, test-management, test-hardening, test-browser, test-recovery, test-pitr, test-load, test-keycloak, test-platform]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Preparar Firefox e a CA temporária
+        if: matrix.suite == 'test-browser'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libnss3-tools
+          echo "SIGILO_CERTUTIL=$(command -v certutil)" >> "$GITHUB_ENV"
+          echo "SIGILO_FIREFOX=$(command -v firefox)" >> "$GITHUB_ENV"
+          echo "SIGILO_TEST_G4=1" >> "$GITHUB_ENV"
+      - name: Executar a suíte
+        run: make "${{ matrix.suite }}"
+
+  secrets:
+    name: Verificar credenciais
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verificar a origem da versão
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+      - name: Gitleaks
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo scan.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  scan.tar.gz' | sha256sum -c -
+          tar xzf scan.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" git --redact --log-opts="--all"
+          "$RUNNER_TEMP/gitleaks" dir --redact .
+
+  images:
+    name: Imagens e validação
+    needs: [checks, secrets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Construir as duas imagens locais
+        run: |
+          epoch=$(git show -s --format=%ct HEAD)
+          version="$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="$GITHUB_REF_NAME"; fi
+          for image in sigilo sigilo-valkey; do
+            file=containers/Containerfile
+            args=(--build-arg "SIGILO_VERSION=$version")
+            if [[ "$image" == sigilo-valkey ]]; then
+              file=containers/Valkey.Containerfile
+              args=()
+            fi
+            docker build --platform linux/amd64 --provenance=false --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+              "${args[@]}" --label "org.opencontainers.image.revision=$GITHUB_SHA" -f "$file" -t "$image:$GITHUB_SHA" .
+          done
+      - name: Validar UID arbitrário, TLS e recuperação
+        run: SIGILO_TEST_IMAGE="sigilo:$GITHUB_SHA" SIGILO_TEST_VALKEY_IMAGE="sigilo-valkey:$GITHUB_SHA" make test-recovery
+      - name: Gerar SBOMs e bloquear vulnerabilidades altas ou críticas
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum -c -
+          tar xzf trivy.tar.gz trivy
+          mkdir sbom
+          for image in sigilo sigilo-valkey; do
+            ./trivy image --image-src docker --format cyclonedx --output "sbom/$image.cdx.json" "$image:$GITHUB_SHA"
+            ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$image:$GITHUB_SHA"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom/*.cdx.json
+          if-no-files-found: error
+      - name: Verificar os binários do sigiloctl e guardar as imagens testadas
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          docker save -o images.tar "sigilo:$GITHUB_SHA" "sigilo-valkey:$GITHUB_SHA"
+          container=$(docker create "sigilo:$GITHUB_SHA" /opt/sigilo/bin/probe)
+          trap 'docker rm "$container" >/dev/null' EXIT
+          docker cp "$container:/opt/sigilo/ui/downloads" cli
+          cd cli
+          for target in darwin-arm64 linux-amd64 linux-arm64; do
+            metadata=$(go version -m "sigiloctl-$target")
+            grep -Fq "GOOS=${target%-*}" <<< "$metadata"
+            grep -Fq "GOARCH=${target#*-}" <<< "$metadata"
+          done
+          sha256sum sigiloctl-darwin-arm64 sigiloctl-linux-amd64 sigiloctl-linux-arm64 | cmp - sigiloctl-sha256.txt
+          version=$(docker run --rm --network none --read-only --cap-drop=ALL \
+            --entrypoint /opt/sigilo/ui/downloads/sigiloctl-linux-amd64 "sigilo:$GITHUB_SHA" --version)
+          [[ "$version" == "sigiloctl $GITHUB_REF_NAME" ]]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: images
+          path: |
+            ${{ runner.temp }}/images.tar
+            ${{ runner.temp }}/cli/sigiloctl-*
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Publicar no Docker Hub
+    needs: images
+    if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
+    environment: dockerhub
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Carregar as imagens verificadas
+        run: docker load -i images.tar
+      - name: Assinar o manifesto do sigiloctl
+        working-directory: cli
+        run: |
+          sha256sum -c sigiloctl-sha256.txt
+          cosign sign-blob --yes --bundle sigiloctl-sha256.sigstore.json sigiloctl-sha256.txt
+      - name: Autenticar no Docker Hub
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          test -n "$USERNAME" && test -n "$TOKEN" || exit 1
+          printf '%s' "$TOKEN" | docker login docker.io --username "$USERNAME" --password-stdin
+      - name: Publicar e assinar por digest
+        env:
+          NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+        shell: bash
+        run: |
+          [[ "$NAMESPACE" =~ ^[a-z0-9][a-z0-9_-]*$ ]]
+          for image in sigilo sigilo-valkey; do
+            repo="docker.io/$NAMESPACE/$image"
+            docker tag "$image:$GITHUB_SHA" "$repo:$GITHUB_REF_NAME"
+            docker push "$repo:$GITHUB_REF_NAME" | tee "$RUNNER_TEMP/push.log"
+            digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/push.log")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            cosign sign --yes "$repo@$digest"
+            echo "- \`$repo@$digest\`" | tee -a "$GITHUB_STEP_SUMMARY" cli/images.md
+          done
+      - name: Encerrar sessão
+        if: always()
+        run: docker logout docker.io
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sigiloctl
+          path: cli/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Criar GitHub Release
+    needs: publish
+    if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sigiloctl
+      - name: Publicar binários, manifesto e assinatura
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c sigiloctl-sha256.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Sigilo $GITHUB_REF_NAME" --generate-notes --notes-file images.md \
+            sigiloctl-linux-amd64 sigiloctl-linux-arm64 sigiloctl-darwin-arm64 \
+            sigiloctl-sha256.txt sigiloctl-sha256.sigstore.json

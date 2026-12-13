@@ -1,0 +1,16 @@
+[extend]
+useDefault = true
+
+# Fixed interoperability vectors and OpenAPI example.
+[[allowlists]]
+condition = "AND"
+paths = ['''^tests/fixtures/crypto-v1\.json$''']
+regexes = [
+  '''^AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8$''',
+  '''^QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8$'''
+]
+
+[[allowlists]]
+condition = "AND"
+paths = ['''^api/openapi\.yaml$''']
+regexes = ['''^oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8$''']

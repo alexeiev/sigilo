@@ -1,0 +1,40 @@
+.sigilo-users {
+  display: grid;
+  gap: 1rem;
+}
+
+.sigilo-user-search {
+  gap: .35rem;
+}
+
+.sigilo-user-search .sigilo-actions {
+  max-width: 35rem;
+  margin: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.sigilo-user-search .pf-v6-c-form-control {
+  min-width: 0;
+}
+
+.sigilo-users td:last-child {
+  white-space: nowrap;
+}
+
+.sigilo-user-dialog {
+  width: min(36rem, calc(100% - 2rem));
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border-radius: 1rem;
+  color: var(--sigilo-text);
+}
+
+.sigilo-user-dialog::backdrop {
+  background: #101318ba;
+}
+
+.sigilo-user-dialog p {
+  margin-block-start: .75rem;
+  overflow-wrap: anywhere;
+}

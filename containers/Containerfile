@@ -1,0 +1,43 @@
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS cli
+WORKDIR /src
+ENV GOTOOLCHAIN=local
+COPY go.mod go.sum ./
+RUN go mod download
+COPY backend/cmd/sigiloctl ./backend/cmd/sigiloctl
+COPY backend/internal/secretproto ./backend/internal/secretproto
+COPY scripts/build-sigiloctl.sh ./scripts/
+ARG SIGILO_VERSION=dev
+RUN sh scripts/build-sigiloctl.sh /downloads
+COPY scripts/install-sigiloctl.sh /tmp/install-cli.sh
+RUN --mount=type=secret,id=sigiloctl_signer --mount=type=secret,id=sigiloctl_allowed_signers \
+    if [ -f /run/secrets/sigiloctl_signer ]; then \
+      cp /run/secrets/sigiloctl_allowed_signers /downloads/sigiloctl-allowed-signers && \
+      chmod 0644 /downloads/sigiloctl-allowed-signers && \
+      ssh-keygen -Y sign -f /run/secrets/sigiloctl_signer -n sigiloctl /downloads/sigiloctl-sha256.txt && \
+      ssh-keygen -Y verify -f /downloads/sigiloctl-allowed-signers -I sigiloctl -n sigiloctl \
+        -s /downloads/sigiloctl-sha256.txt.sig < /downloads/sigiloctl-sha256.txt && \
+      cp /tmp/install-cli.sh /downloads/install-cli.sh; fi
+
+FROM docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS go
+WORKDIR /src
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+COPY go.mod go.sum ./
+RUN go mod download
+COPY backend ./backend
+RUN go build -mod=readonly -trimpath -buildvcs=false -o /out/ ./backend/cmd/gateway ./backend/cmd/secret-service ./backend/cmd/migrate ./backend/cmd/probe
+
+FROM docker.io/library/node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS ui
+WORKDIR /src
+RUN npm install --global npm@12.2.3 --ignore-scripts --no-audit --no-fund
+COPY frontend/.npmrc frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY frontend/index.html frontend/s.html frontend/tsconfig.json frontend/vite.config.mjs ./
+COPY frontend/src/ ./src/
+RUN npm run build
+
+FROM registry.access.redhat.com/ubi10/ubi-minimal:10.2@sha256:f0c7b9ae9914fcf183e7c36fc46864903c2d2caf3af327421913ae54b3d29e94
+COPY --from=go /out/ /opt/sigilo/bin/
+COPY --from=ui /src/dist/ /opt/sigilo/ui/
+COPY --from=cli /downloads/ /opt/sigilo/ui/downloads/
+ENV SIGILO_UI_DIST=/opt/sigilo/ui
+USER 1001

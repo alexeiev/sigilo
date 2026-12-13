@@ -1,0 +1,74 @@
+# Publicar uma versão do Sigilo
+
+O [workflow CI](../../.github/workflows/ci.yml) produz duas imagens Linux AMD64 para o Docker Hub e três binários do `sigiloctl` para o GitHub Releases. O chart usa os repositórios `docker.io/<namespace>/sigilo` e `docker.io/<namespace>/sigilo-valkey` com digests distintos. A pipeline não executa deploy.
+
+## Configurar uma vez
+
+1. Crie os dois repositórios no Docker Hub. Reserve uma conta de automação e um [token de acesso do Docker Hub](https://docs.docker.com/security/access-tokens/) com validade definida e acesso de leitura e escrita aos destinos. Dispense a permissão de exclusão.
+2. No GitHub, em **Settings → Environments**, crie o [ambiente protegido](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) `dockerhub`. Restrinja o acesso às tags `v*` e configure revisão da publicação. Proteja também `main` e a criação, alteração e remoção das tags com regras do repositório.
+3. Cadastre os valores abaixo **no ambiente**. Nunca coloque o token no código, em arquivos versionados, em argumentos de build ou em valores Helm.
+
+| Tipo | Nome | Valor |
+| --- | --- | --- |
+| Environment secret | `DOCKERHUB_USERNAME` | Usuário da conta de automação |
+| Environment secret | `DOCKERHUB_TOKEN` | Token de acesso da conta |
+| Environment variable | `DOCKERHUB_NAMESPACE` | Nome da conta ou organização de destino em minúsculas, sem prefixo nem barra |
+
+O job final usa o `GITHUB_TOKEN` temporário com `contents: write` para criar a release no próprio repositório. As assinaturas usam OIDC. Não é necessário cadastrar um token pessoal do GitHub.
+
+## Ciclo de uma versão
+
+1. Pull requests e pushes em `main` executam a matriz de testes e o Gitleaks. Depois, o runner constrói as duas imagens. O ensaio de recuperação usa essas imagens com UID arbitrário. O Trivy gera SBOMs CycloneDX e bloqueia vulnerabilidades altas ou críticas.
+2. Para publicar uma revisão aprovada já integrada a `main`, crie uma tag nova no formato `vX.Y.Z`. Exemplo de comandos para o responsável pela versão, após confirmar o commit e a disponibilidade do número.
+
+   ```sh
+   git fetch origin main --tags
+   git tag -a v1.2.3 origin/main -m "Sigilo v1.2.3"
+   git push origin refs/tags/v1.2.3
+   ```
+
+3. A CI verifica o formato da tag e se o commit pertence ao histórico de `origin/main`. Só a criação de uma tag pode publicar. A CI repete os testes e o build, extrai os binários da imagem testada e confere as plataformas, os hashes e a versão do executável Linux AMD64.
+4. Revise os resultados e o artefato `sbom` antes de aprovar a publicação no ambiente `dockerhub`. Os artefatos intermediários ficam disponíveis por sete dias. O job de publicação carrega as imagens sem recompilar, assina o manifesto SHA-256 com [Cosign](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/), envia as duas imagens com a tag de versão e assina cada digest.
+5. Depois das duas assinaturas de imagem, o job `release` cria a [GitHub Release](https://cli.github.com/manual/gh_release_create) com notas automáticas, os digests das imagens e cinco anexos. São os executáveis para Linux AMD64, Linux ARM64 e macOS ARM64, o manifesto e a assinatura. A opção `--verify-tag` exige que a tag já exista.
+
+Se alguma etapa falhar, confira o resumo da execução, os dois repositórios de imagens e eventuais rascunhos no GitHub. Não promova uma versão incompleta nem mova a tag. Investigue a causa antes de preparar uma nova versão.
+
+## Verificar o sigiloctl
+
+Na mesma pasta, guarde o executável da sua plataforma, `sigiloctl-sha256.txt` e `sigiloctl-sha256.sigstore.json` da mesma release. Use Cosign 3 e Bash. Substitua a versão e o nome do arquivo conforme necessário. Confira a identidade do repositório de origem antes de executar.
+
+```bash
+(
+  set -euo pipefail
+  repo=alexeiev/sigilo
+  versao=v1.2.3
+  arquivo=sigiloctl-linux-arm64
+  cosign verify-blob --bundle sigiloctl-sha256.sigstore.json \
+    --certificate-identity "https://github.com/$repo/.github/workflows/ci.yml@refs/tags/$versao" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    sigiloctl-sha256.txt
+  esperado=$(awk -v nome="$arquivo" '$2 == nome {print $1}' sigiloctl-sha256.txt)
+  [[ "$esperado" =~ ^[0-9a-f]{64}$ ]]
+  if command -v sha256sum >/dev/null; then
+    atual=$(sha256sum < "$arquivo")
+  else
+    atual=$(shasum -a 256 < "$arquivo")
+  fi
+  [[ "${atual%% *}" == "$esperado" ]]
+  install -m 0755 "$arquivo" ./sigiloctl
+  ./sigiloctl --version
+)
+```
+
+## Verificar as imagens
+
+Defina `GITHUB_REPOSITORY` como `conta/repositório`, `VERSION` como a tag e `IMAGE` como a referência completa com `@sha256:…`. Execute a [verificação do Cosign](https://docs.sigstore.dev/cosign/verifying/verify/) para cada imagem, conferindo o repositório, a versão e o digest esperados.
+
+```bash
+cosign verify \
+  --certificate-identity "https://github.com/${GITHUB_REPOSITORY:?}/.github/workflows/ci.yml@refs/tags/${VERSION:?}" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  "${IMAGE:?}"
+```
+
+A rota opcional `/download/cli` usa uma assinatura SSH separada da assinatura Cosign da release. A CI não recebe a chave SSH. Em builds separados que habilitem o instalador, o BuildKit recebe a chave de assinatura em `sigiloctl_signer` e a lista pública de signatários em `sigiloctl_allowed_signers`, com identidade SSH `sigiloctl`. Invalide o cache da etapa `cli` ao trocar ou remover o signatário. Para usar a CLI, siga a [compilação pelo código-fonte](../../README.md#sigiloctl).

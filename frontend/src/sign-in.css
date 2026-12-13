@@ -1,0 +1,181 @@
+.sigilo-signin {
+  --signin-canvas: #15171c;
+  --signin-panel: #1e2128;
+  --signin-edge: #343a44;
+  --signin-watermark: #23262e;
+  --signin-text: #f0f3f6;
+  --signin-muted: #aeb8c4;
+  --signin-mint: #74d3ae;
+  --signin-ink: #13211d;
+  color-scheme: dark;
+  display: grid;
+  align-items: center;
+  min-height: 100dvh;
+  overflow: clip;
+  padding: clamp(1.25rem, 5vw, 4.5rem);
+  background: var(--signin-canvas);
+  color: var(--signin-text);
+}
+
+.sigilo-signin-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 30rem) minmax(0, 1fr);
+  grid-template-areas: 'form brand';
+  align-items: center;
+  gap: clamp(3rem, 5vw, 6rem);
+  width: min(100%, 84rem);
+  margin-inline: auto;
+}
+
+.sigilo-signin-brand {
+  grid-area: brand;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: min(100%, 46rem, max(19rem, 76svh));
+  aspect-ratio: 1;
+}
+
+.sigilo-signin-brand::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 48% 52% 51% 49% / 49% 46% 54% 51%;
+  background: var(--signin-watermark);
+}
+
+.sigilo-signin-brand::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 16%;
+  border: .3rem dashed var(--signin-canvas);
+  border-radius: 50%;
+}
+
+.sigilo-signin-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.sigilo-signin-seal {
+  --sigilo-seal-size: 4.5rem;
+}
+
+.sigilo-signin-name {
+  font-family: var(--pf-t--global--font--family--heading);
+  font-size: clamp(2.5rem, 4.2vw, 3.75rem);
+  font-weight: 750;
+  line-height: 1.05;
+  letter-spacing: -.035em;
+}
+
+.sigilo-signin-tagline,
+.sigilo-signin-heading p,
+.sigilo-signin-local > p {
+  color: var(--signin-muted);
+}
+
+.sigilo-signin-tagline {
+  margin-block-start: .35rem;
+}
+
+.sigilo-signin-card {
+  grid-area: form;
+  position: relative;
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+  padding: clamp(1.5rem, 4.2vw, 3rem);
+  border: 1px solid var(--signin-edge);
+  border-radius: 1.4rem;
+  background: var(--signin-panel);
+}
+
+.sigilo-signin .sigilo-signin-heading h1 {
+  font-size: clamp(1.85rem, 3vw, 2.4rem);
+  font-weight: 650;
+  line-height: 1.12;
+}
+
+.sigilo-signin-heading p {
+  margin-block-start: .55rem;
+}
+
+.sigilo-signin-options,
+.sigilo-local-signin {
+  display: grid;
+  gap: .75rem;
+}
+
+.sigilo-signin .sigilo-signin-options > a,
+.sigilo-signin .sigilo-local-signin > button {
+  --pf-v6-c-button--m-secondary--BorderColor: var(--signin-mint);
+  --pf-v6-c-button--m-secondary--hover--BorderColor: var(--signin-mint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.1rem;
+  border-radius: 2rem;
+  color: var(--signin-mint);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.sigilo-signin .sigilo-signin-options > a:hover,
+.sigilo-signin .sigilo-local-signin > button:hover,
+.sigilo-signin .sigilo-local-signin > button[aria-expanded='true'] {
+  background: #294037;
+  color: var(--signin-text);
+}
+
+.sigilo-signin :focus-visible {
+  outline: 2px solid var(--signin-mint);
+  outline-offset: 3px;
+}
+
+.sigilo-signin-local {
+  display: grid;
+  gap: .75rem;
+}
+
+.sigilo-local-signin form {
+  padding-block: .5rem;
+}
+
+.sigilo-signin-local > p {
+  font-size: .875rem;
+}
+
+@media (max-width: 60rem) {
+  .sigilo-signin-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'brand' 'form';
+    width: min(100%, 30rem);
+    gap: 2rem;
+  }
+
+  .sigilo-signin-brand {
+    justify-self: stretch;
+    justify-content: start;
+    width: auto;
+    aspect-ratio: auto;
+  }
+
+  .sigilo-signin-brand::before,
+  .sigilo-signin-brand::after {
+    display: none;
+  }
+
+  .sigilo-signin-wordmark {
+    gap: .9rem;
+  }
+
+  .sigilo-signin-seal {
+    --sigilo-seal-size: 3.4rem;
+  }
+}

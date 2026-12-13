@@ -1,0 +1,81 @@
+.sigilo-recipient {
+  --recipient-canvas: #15171c;
+  --recipient-panel: #1e2128;
+  --recipient-edge: #343a44;
+  --recipient-mint: #74d3ae;
+  --recipient-ink: #13211d;
+  display: grid;
+  place-content: center;
+  grid-template-columns: minmax(0, 38rem);
+  gap: clamp(1.25rem, 3vw, 2rem);
+  min-height: 100dvh;
+  background: var(--recipient-canvas);
+}
+
+:root[data-theme='light'] .sigilo-recipient {
+  --recipient-canvas: var(--sigilo-canvas);
+  --recipient-panel: var(--sigilo-panel);
+  --recipient-edge: var(--sigilo-border);
+  --recipient-mint: var(--sigilo-accent);
+  --recipient-ink: #fff;
+}
+
+.sigilo-recipient-brand {
+  display: flex;
+  align-items: center;
+  gap: .875rem;
+}
+
+.sigilo-recipient .sigilo-recipient-brand h1 {
+  margin: 0;
+  font-weight: 750;
+  letter-spacing: -.025em;
+}
+
+.sigilo-recipient-card {
+  display: grid;
+  min-width: 0;
+  gap: 1.25rem;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border: 1px solid var(--recipient-edge);
+  border-radius: 1.4rem;
+  background: var(--recipient-panel);
+}
+
+.sigilo-recipient .sigilo-recipient-card h2 {
+  font-size: clamp(1.5rem, 3.5vw, 2rem);
+  line-height: 1.18;
+}
+
+.sigilo-recipient-card p {
+  color: var(--sigilo-muted);
+}
+
+.sigilo-recipient-card [role='alert'] {
+  border-inline-start: .2rem solid var(--pf-t--global--color--status--danger--default);
+  padding-inline-start: .75rem;
+  color: var(--sigilo-text);
+}
+
+.sigilo-recipient-card textarea {
+  min-width: 0;
+  resize: vertical;
+  border-radius: .55rem;
+  background: var(--recipient-canvas);
+  font-family: var(--pf-t--global--font--family--mono);
+}
+
+.sigilo-recipient-card .sigilo-recipient-primary {
+  --pf-v6-c-button--m-primary--BackgroundColor: var(--recipient-mint);
+  --pf-v6-c-button--m-primary--hover--BackgroundColor: var(--recipient-mint);
+  --pf-v6-c-button--m-primary--Color: var(--recipient-ink);
+  --pf-v6-c-button--m-primary--hover--Color: var(--recipient-ink);
+  justify-self: center;
+  min-height: 2.75rem;
+  padding-inline: 1.25rem;
+  border-radius: 2rem;
+}
+
+.sigilo-recipient-card .sigilo-recipient-primary:hover:not(:disabled) {
+  filter: brightness(.91);
+}

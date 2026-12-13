@@ -1,0 +1,40 @@
+appImage:
+  repository: sigilo
+  digest: ""
+storeImage:
+  repository: sigilo-valkey
+  digest: ""
+originHost: sigilo.example.invalid
+route:
+  enabled: true
+  routerNamespace: openshift-ingress
+  destinationCA: ""
+postgres:
+  namespace: sigilo-data
+  podLabels:
+    sigilo.io/postgres-primary: "true"
+  port: 5432
+dns:
+  namespace: openshift-dns
+  podLabels:
+    dns.operator.openshift.io/daemonset-dns: default
+  # DNS Service port and the target port used by OpenShift DNS.
+  ports: [53, 5353]
+# Optional CIDRs for the approved IdP egress path. Empty means default deny.
+identityEgressCIDRs: []
+credentials:
+  gateway: sigilo-gateway-files
+  core: sigilo-core-files
+  payload: sigilo-payload-files
+  sessions: sigilo-sessions-files
+leaseConfigMap: sigilo-active-lease
+replicas: 2
+pdb:
+  enabled: true
+observability:
+  enabled: false
+
+# Explicit opt-in for the isolated development release.
+devIdentityAdministration:
+  enabled: false
+  bootstrapSecret: sigilo-dev-admin-bootstrap

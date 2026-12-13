@@ -1,0 +1,22 @@
+{{- if .Values.route.enabled }}
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ .Release.Name }}-gateway
+spec:
+  host: {{ .Values.originHost | quote }}
+  to:
+    kind: Service
+    name: {{ .Release.Name }}-gateway
+  port:
+    targetPort: https
+  tls:
+    {{- if .Values.route.destinationCA }}
+    termination: reencrypt
+    destinationCACertificate: |-
+      {{- .Values.route.destinationCA | trim | nindent 6 }}
+    {{- else }}
+    termination: passthrough
+    {{- end }}
+    insecureEdgeTerminationPolicy: None
+{{- end }}

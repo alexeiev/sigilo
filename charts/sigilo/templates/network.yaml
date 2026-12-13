@@ -1,0 +1,87 @@
+{{- $root := . }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+{{- range $name, $caller := dict "core" "gateway" "payload" "core" "sessions" "gateway" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}-ingress
+spec:
+  podSelector:
+    matchLabels: {{- include "sigilo.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "sigilo.selector" (dict "root" $root "name" $caller) | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: {{ if eq $name "core" }}9443{{ else }}6379{{ end }}}
+{{- end }}
+{{- if .Values.route.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-router
+spec:
+  podSelector:
+    matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "gateway") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.route.routerNamespace | quote }}
+      ports: [{protocol: TCP, port: 8443}]
+{{- end }}
+{{- range $name, $destinations := dict "gateway" (dict "core" 9443 "sessions" 6379) "core" (dict "payload" 6379) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}-egress
+spec:
+  podSelector:
+    matchLabels: {{- include "sigilo.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    {{- range $destination, $port := $destinations }}
+    - to:
+        - podSelector:
+            matchLabels: {{- include "sigilo.selector" (dict "root" $root "name" $destination) | nindent 14 }}
+      ports: [{protocol: TCP, port: {{ $port }}}]
+    {{- end }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $root.Values.postgres.namespace | quote }}
+          podSelector:
+            matchLabels: {{- toYaml $root.Values.postgres.podLabels | nindent 14 }}
+      ports: [{protocol: TCP, port: {{ $root.Values.postgres.port }}}]
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $root.Values.dns.namespace | quote }}
+          podSelector:
+            matchLabels: {{- toYaml $root.Values.dns.podLabels | nindent 14 }}
+      ports:
+        {{- range $root.Values.dns.ports }}
+        - {protocol: UDP, port: {{ . }}}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
+    {{- if and (eq $name "gateway") $root.Values.identityEgressCIDRs }}
+    - to:
+        {{- range $cidr := $root.Values.identityEgressCIDRs }}
+        - ipBlock:
+            cidr: {{ $cidr | quote }}
+        {{- end }}
+      ports: [{protocol: TCP, port: 443}]
+    {{- end }}
+{{- end }}

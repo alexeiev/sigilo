@@ -1,0 +1,19 @@
+{
+  "aad_hex": "736967696c6f3a7631",
+  "vectors": [
+    {
+      "id": "V1-A",
+      "plaintext_hex": "536967696c6f",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "nonce": "ICEiIyQlJicoKSor",
+      "ciphertext": "gVPBGQD3z9xDY9_a94cAc900LYMMBA"
+    },
+    {
+      "id": "V1-B",
+      "plaintext_hex": "61c3a7c3a36f20f09f94900a",
+      "key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "nonce": "YGFiY2RlZmdoaWpr",
+      "ciphertext": "zeuuxqT7sFaWFek8B4JbXP4j8hLMooF2gRsZKA"
+    }
+  ]
+}

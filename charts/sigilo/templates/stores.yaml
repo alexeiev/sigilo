@@ -1,0 +1,95 @@
+{{- $digest := required "storeImage.digest is required" .Values.storeImage.digest }}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $digest) }}{{ fail "storeImage.digest must be an immutable SHA-256 digest" }}{{ end }}
+{{- $root := . }}
+{{- range $name, $secret := dict "payload" .Values.credentials.payload "sessions" .Values.credentials.sessions }}
+{{- $labels := include "sigilo.selector" (dict "root" $root "name" $name) }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+spec:
+  clusterIP: None
+  selector: {{- $labels | nindent 4 }}
+  ports:
+    - {name: tls, port: 6379, targetPort: tls}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+data:
+  valkey.conf: |
+    port 0
+    tls-port 6379
+    tls-cert-file /run/sigilo/server.crt
+    tls-key-file /run/sigilo/server.key
+    tls-ca-cert-file /run/sigilo/client-ca.crt
+    tls-auth-clients yes
+    aclfile /run/sigilo/users.acl
+    save ""
+    appendonly no
+    maxmemory {{ if eq $name "payload" }}512mb{{ else }}64mb{{ end }}
+    maxmemory-policy noeviction
+    dir /data
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $root.Release.Name }}-{{ $name }}
+spec:
+  replicas: 1
+  # Updating a store is an explicit operation. A replacement discards its cache.
+  updateStrategy: {type: OnDelete}
+  serviceName: {{ $root.Release.Name }}-{{ $name }}
+  selector:
+    matchLabels: {{- $labels | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- $labels | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $root.Release.Name }}-{{ $name }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "sigilo.podSecurity" . | nindent 8 }}
+      containers:
+        - name: valkey
+          image: {{ printf "%s@%s" $root.Values.storeImage.repository $digest | quote }}
+          command: ["valkey-server", "/etc/sigilo/valkey.conf"]
+          workingDir: /data
+          securityContext: {{- include "sigilo.containerSecurity" . | nindent 12 }}
+          ports:
+            - {name: tls, containerPort: 6379}
+          livenessProbe:
+            tcpSocket: {port: tls}
+          readinessProbe:
+            tcpSocket: {port: tls}
+          resources:
+            requests:
+              cpu: 100m
+              memory: {{ if eq $name "payload" }}768Mi{{ else }}160Mi{{ end }}
+            limits:
+              cpu: "1"
+              memory: {{ if eq $name "payload" }}1536Mi{{ else }}256Mi{{ end }}
+          volumeMounts:
+            - {name: volatile, mountPath: /data}
+            - {name: credentials, mountPath: /run/sigilo, readOnly: true}
+            - {name: config, mountPath: /etc/sigilo, readOnly: true}
+      volumes:
+        - name: volatile
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ if eq $name "payload" }}768Mi{{ else }}128Mi{{ end }}
+        - name: credentials
+          secret:
+            secretName: {{ $secret }}
+            defaultMode: 0440
+        - name: config
+          configMap:
+            name: {{ $root.Release.Name }}-{{ $name }}
+{{- end }}
