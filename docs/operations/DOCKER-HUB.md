@@ -1,20 +1,26 @@
 # Publicar uma versão do Sigilo
 
-O [workflow CI](../../.github/workflows/ci.yml) produz duas imagens Linux AMD64 para o Docker Hub e três binários do `sigiloctl` para o GitHub Releases. O chart usa os repositórios `docker.io/<namespace>/sigilo` e `docker.io/<namespace>/sigilo-valkey` com digests distintos. A pipeline não executa deploy.
+O [workflow CI](../../.github/workflows/ci.yml) produz duas imagens Linux AMD64 para o Docker Hub e três binários do `sigiloctl` para o GitHub Releases. O chart usa os repositórios `docker.io/ceievfa/sigilo` e `docker.io/ceievfa/sigilo-valkey` com digests distintos. A pipeline não executa deploy.
 
 ## Configurar uma vez
 
 1. Crie os dois repositórios no Docker Hub. Reserve uma conta de automação e um [token de acesso do Docker Hub](https://docs.docker.com/security/access-tokens/) com validade definida e acesso de leitura e escrita aos destinos. Dispense a permissão de exclusão.
-2. No GitHub, em **Settings → Environments**, crie o [ambiente protegido](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) `dockerhub`. Restrinja o acesso às tags `v*` e configure revisão da publicação. Proteja também `main` e a criação, alteração e remoção das tags com regras do repositório.
+2. No GitHub, em **Settings → Environments**, crie o [ambiente protegido](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) `dockerhub`. Restrinja o acesso às tags `v*` e à referência de integração dos PRs autorizados. Configure revisão da publicação quando disponível e proteja a escrita na branch `dev` e nos workflows. Proteja também `main` e a criação, alteração e remoção das tags com regras do repositório.
 3. Cadastre os valores abaixo **no ambiente**. Nunca coloque o token no código, em arquivos versionados, em argumentos de build ou em valores Helm.
 
 | Tipo | Nome | Valor |
 | --- | --- | --- |
 | Environment secret | `DOCKERHUB_USERNAME` | Usuário da conta de automação |
 | Environment secret | `DOCKERHUB_TOKEN` | Token de acesso da conta |
-| Environment variable | `DOCKERHUB_NAMESPACE` | Nome da conta ou organização de destino em minúsculas, sem prefixo nem barra |
+| Environment variable | `DOCKERHUB_NAMESPACE` | `ceievfa`, conferido antes do login |
 
 O job final usa o `GITHUB_TOKEN` temporário com `contents: write` para criar a release no próprio repositório. As assinaturas usam OIDC. Não é necessário cadastrar um token pessoal do GitHub.
+
+## Imagens de desenvolvimento
+
+Ao abrir ou atualizar um PR interno de `dev` para `main`, a CI publica as duas imagens se o autor do PR e quem disparou a execução forem o proprietário de `alexeiev/sigilo`. A tag `dev-<SHA>` usa o SHA completo do commit de integração testado pelo GitHub. Consulte o resumo da execução para obter as referências por digest. Os repositórios de imagens são públicos. O ambiente `dockerhub` fica restrito ao job de publicação, sem checkout do código do PR.
+
+A publicação exige os testes, a verificação de credenciais, a validação das imagens, os inventários e a análise de vulnerabilidades. Cada imagem recebe uma assinatura Cosign. Para verificar um build de PR, use a identidade do workflow com o sufixo `@refs/pull/NUMERO/merge`. A release de binários e as tags de versão continuam exclusivas do fluxo abaixo.
 
 ## Ciclo de uma versão
 
@@ -27,7 +33,7 @@ O job final usa o `GITHUB_TOKEN` temporário com `contents: write` para criar a 
    git push origin refs/tags/v1.2.3
    ```
 
-3. A CI verifica o formato da tag e se o commit pertence ao histórico de `origin/main`. Só a criação de uma tag pode publicar. A CI repete os testes e o build, extrai os binários da imagem testada e confere as plataformas, os hashes e a versão do executável Linux AMD64.
+3. A CI verifica o formato da tag e se o commit pertence ao histórico de `origin/main`. Só uma nova tag de versão pode criar uma GitHub Release. A CI repete os testes e o build, extrai os binários da imagem testada e confere as plataformas, os hashes e a versão do executável Linux AMD64.
 4. Revise os resultados e o artefato `sbom` antes de aprovar a publicação no ambiente `dockerhub`. Os artefatos intermediários ficam disponíveis por sete dias. O job de publicação carrega as imagens sem recompilar, assina o manifesto SHA-256 com [Cosign](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/), envia as duas imagens com a tag de versão e assina cada digest.
 5. Depois das duas assinaturas de imagem, o job `release` cria a [GitHub Release](https://cli.github.com/manual/gh_release_create) com notas automáticas, os digests das imagens e cinco anexos. São os executáveis para Linux AMD64, Linux ARM64 e macOS ARM64, o manifesto e a assinatura. A opção `--verify-tag` exige que a tag já exista.
 

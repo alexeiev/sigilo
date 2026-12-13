@@ -82,7 +82,7 @@ Consulte o [contrato OpenAPI 3.1](api/openapi.yaml), o [protocolo criptográfico
 
 O [guia de instalação](docs/operations/INSTALL.md) explica como validar o chart Helm e preparar os serviços para OpenShift. O projeto está em validação. O uso em produção exige homologação do ambiente.
 
-O [GitHub Actions](.github/workflows/ci.yml) executa os testes em pull requests, em `main` e nas tags de versão. Com os testes aprovados, constrói e verifica `sigilo` e `sigilo-valkey`. Uma nova tag `vX.Y.Z` em um commit integrado à `main` publica as imagens no Docker Hub e cria a GitHub Release com os binários do `sigiloctl`. Veja [configuração, assinatura e verificação](docs/operations/DOCKER-HUB.md).
+O [GitHub Actions](.github/workflows/ci.yml) executa os testes em pull requests, em `main` e nas tags de versão. Com os testes aprovados, constrói e verifica `sigilo` e `sigilo-valkey`. O PR interno autorizado de `dev` para `main` publica [sigilo](https://hub.docker.com/r/ceievfa/sigilo) e [sigilo-valkey](https://hub.docker.com/r/ceievfa/sigilo-valkey) com a tag `dev-<SHA>`. Uma nova tag `vX.Y.Z` em um commit integrado à `main` publica as imagens no Docker Hub e cria a GitHub Release com os binários do `sigiloctl`. Veja [configuração, assinatura e verificação](docs/operations/DOCKER-HUB.md).
 
 ## Como contribuir
 

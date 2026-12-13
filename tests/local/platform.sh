@@ -163,12 +163,21 @@ tcp() {
     client.setTimeout(800);
     client.on("data", data => process.exit(data.toString() === "sigilo-test" ? 0 : 44));
     client.on("timeout", () => process.exit(42));
-    client.on("error", err => process.exit(["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(err.code) ? 42 : 43));
+    client.on("error", err => {
+      console.error("TCP probe:", err.code);
+      process.exit(["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(err.code) ? 42 : 43);
+    });
   ' "$2" "$3"
 }
 for endpoint in "$core_ip 9443" "$payload_ip 6379" "$sessions_ip 6379"; do
   read -r address port <<< "$endpoint"
-  tcp intruder "$address" "$port"
+  # A kubelet readiness probe does not establish pod-to-pod reachability.
+  # Require the expected response on every path before installing any policy.
+  for attempt in {1..15}; do
+    if tcp intruder "$address" "$port"; then break; else result=$?; fi
+    if [[ "$attempt" == 15 || "$result" == 44 ]]; then exit "$result"; fi
+    sleep 1
+  done
 done
 kube -n "$namespace" apply -f "$tmp/policies.json"
 network_blocked() {

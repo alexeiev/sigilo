@@ -36,7 +36,9 @@ jobs:
         run: make "${{ matrix.suite }}"
 
   secrets:
-    name: Verificar credenciais
+    name: Verificar credenciais e origem
+    outputs:
+      docker_tag: ${{ steps.version.outputs.tag || steps.preview.outputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -45,10 +47,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verificar a origem da versão
-        if: startsWith(github.ref, 'refs/tags/')
+        id: version
+        if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           git merge-base --is-ancestor HEAD origin/main
+          echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+      - name: Selecionar o build interno de desenvolvimento
+        id: preview
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.repository == 'alexeiev/sigilo' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'dev' && github.base_ref == 'main' &&
+          github.event.pull_request.user.login == github.repository_owner &&
+          github.actor == github.repository_owner
+        run: echo "tag=dev-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Gitleaks
         run: |
           cd "$RUNNER_TEMP"
@@ -103,7 +117,7 @@ jobs:
           path: ${{ runner.temp }}/sbom/*.cdx.json
           if-no-files-found: error
       - name: Verificar os binários do sigiloctl e guardar as imagens testadas
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.secrets.outputs.docker_tag != ''
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
@@ -120,9 +134,11 @@ jobs:
           sha256sum sigiloctl-darwin-arm64 sigiloctl-linux-amd64 sigiloctl-linux-arm64 | cmp - sigiloctl-sha256.txt
           version=$(docker run --rm --network none --read-only --cap-drop=ALL \
             --entrypoint /opt/sigilo/ui/downloads/sigiloctl-linux-amd64 "sigilo:$GITHUB_SHA" --version)
-          [[ "$version" == "sigiloctl $GITHUB_REF_NAME" ]]
+          expected="$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then expected="$GITHUB_REF_NAME"; fi
+          [[ "$version" == "sigiloctl $expected" ]]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: startsWith(github.ref, 'refs/tags/')
+        if: needs.secrets.outputs.docker_tag != ''
         with:
           name: images
           path: |
@@ -133,8 +149,8 @@ jobs:
 
   publish:
     name: Publicar no Docker Hub
-    needs: images
-    if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
+    needs: [images, secrets]
+    if: needs.secrets.outputs.docker_tag != ''
     environment: dockerhub
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -151,10 +167,15 @@ jobs:
       - name: Carregar as imagens verificadas
         run: docker load -i images.tar
       - name: Assinar o manifesto do sigiloctl
+        if: github.ref_type == 'tag'
         working-directory: cli
         run: |
           sha256sum -c sigiloctl-sha256.txt
           cosign sign-blob --yes --bundle sigiloctl-sha256.sigstore.json sigiloctl-sha256.txt
+      - name: Conferir o destino autorizado
+        env:
+          NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+        run: test "$NAMESPACE" = ceievfa
       - name: Autenticar no Docker Hub
         env:
           USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -165,22 +186,23 @@ jobs:
       - name: Publicar e assinar por digest
         env:
           NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+          IMAGE_TAG: ${{ needs.secrets.outputs.docker_tag }}
         shell: bash
         run: |
-          [[ "$NAMESPACE" =~ ^[a-z0-9][a-z0-9_-]*$ ]]
           for image in sigilo sigilo-valkey; do
             repo="docker.io/$NAMESPACE/$image"
-            docker tag "$image:$GITHUB_SHA" "$repo:$GITHUB_REF_NAME"
-            docker push "$repo:$GITHUB_REF_NAME" | tee "$RUNNER_TEMP/push.log"
+            docker tag "$image:$GITHUB_SHA" "$repo:$IMAGE_TAG"
+            docker push "$repo:$IMAGE_TAG" | tee "$RUNNER_TEMP/push.log"
             digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/push.log")
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             cosign sign --yes "$repo@$digest"
-            echo "- \`$repo@$digest\`" | tee -a "$GITHUB_STEP_SUMMARY" cli/images.md
+            echo "- \`$repo:$IMAGE_TAG\` → \`$repo@$digest\`" | tee -a "$GITHUB_STEP_SUMMARY" cli/images.md
           done
       - name: Encerrar sessão
         if: always()
         run: docker logout docker.io
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
         with:
           name: sigiloctl
           path: cli/

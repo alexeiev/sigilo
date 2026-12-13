@@ -112,6 +112,9 @@ core_pids=("$idp_pid")
 docker stop -t 2 "$valkey" "$session_valkey" >/dev/null
 valkey_created=
 session_valkey_created=
+# Docker may still be removing the stopped --rm containers asynchronously.
+valkey="${valkey}-recovered"
+session_valkey="${session_valkey}-recovered"
 start_fixture_valkey "$valkey" "$tmp/valkey" 192m 128m 64mb
 valkey_created=1
 start_fixture_valkey "$session_valkey" "$tmp/sessions" 128m 64m 16mb

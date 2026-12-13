@@ -1,8 +1,8 @@
 appImage:
-  repository: sigilo
+  repository: docker.io/ceievfa/sigilo
   digest: ""
 storeImage:
-  repository: sigilo-valkey
+  repository: docker.io/ceievfa/sigilo-valkey
   digest: ""
 originHost: sigilo.example.invalid
 route:
