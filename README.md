@@ -5,7 +5,7 @@
 [![CI](https://github.com/alexeiev/sigilo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alexeiev/sigilo/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8)](go.mod)
 [![API v1](https://img.shields.io/badge/API-v1-007ec6)](api/openapi.yaml)
-[![Chart Helm](https://img.shields.io/badge/chart-0.1.4-0f1689)](charts/sigilo/Chart.yaml)
+[![Chart Helm](https://img.shields.io/badge/chart-0.2.0-0f1689)](charts/sigilo/Chart.yaml)
 [![OpenShift](https://img.shields.io/badge/OpenShift-restricted--v2-cc0000)](docs/operations/INSTALL.md)
 
 **Segredos de visualização única** · Compartilhe uma senha ou um texto confidencial por um link temporário. O navegador ou o `sigiloctl` cifra o conteúdo antes de enviá-lo. Você pode revogar o link enquanto ele estiver ativo.
@@ -81,9 +81,9 @@ Consulte o [contrato OpenAPI 3.1](api/openapi.yaml), o [protocolo criptográfico
 
 ## Instalação e imagens
 
-O chart Helm 0.1.4 já fixa os digests assinados das duas imagens Linux AMD64 da v1.0.0. Siga o [guia de instalação no OpenShift](docs/operations/INSTALL.md) para verificar as imagens, preparar os serviços e instalar ou atualizar o Sigilo. O projeto está em validação. O uso em produção exige homologação do ambiente.
+O [chart Helm 0.2.0](charts/sigilo/README.md) instala as imagens assinadas da v1.0.0 em Kubernetes ou OpenShift com um único [values.yaml](charts/sigilo/values.yaml). No OpenShift, o Helm pode completar o nome curto da aplicação com o domínio do cluster. Consulte o [guia de instalação e migração](docs/operations/INSTALL.md) para preparar certificados, rede e serviços externos. O projeto está em validação. O uso em produção exige homologação do ambiente.
 
-O [GitHub Actions](.github/workflows/ci.yml) executa os testes em pull requests, em `main` e nas tags de versão. Com os testes aprovados, constrói e verifica `sigilo` e `sigilo-valkey`. O PR interno autorizado de `dev` para `main` publica [sigilo](https://hub.docker.com/r/ceievfa/sigilo) e [sigilo-valkey](https://hub.docker.com/r/ceievfa/sigilo-valkey) com a tag `dev-<SHA>`. Uma nova tag `vX.Y.Z` em um commit integrado à `main` publica as imagens no Docker Hub e cria a GitHub Release com os binários do `sigiloctl`. Veja [configuração, assinatura e verificação](docs/operations/DOCKER-HUB.md).
+O [GitHub Actions](.github/workflows/ci.yml) executa os testes em pull requests, em `main` e nas tags de versão. Com os testes aprovados, constrói e verifica `sigilo` e `sigilo-valkey`. O PR interno autorizado de `dev` para `main` publica [sigilo](https://hub.docker.com/r/ceievfa/sigilo) e [sigilo-valkey](https://hub.docker.com/r/ceievfa/sigilo-valkey) com a tag `dev-<SHA>`. Uma nova tag `vX.Y.Z` em um commit integrado à `main` publica as imagens no Docker Hub e cria a GitHub Release com os binários do `sigiloctl`. A tag independente `chart-vX.Y.Z` publica o chart assinado no GHCR para indexação pelo [Artifact Hub](docs/operations/DOCKER-HUB.md#publicar-o-chart). Veja [configuração, assinatura e verificação](docs/operations/DOCKER-HUB.md).
 
 ## Como contribuir
 

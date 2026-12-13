@@ -1,0 +1,214 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*$"
+    },
+    "optionalName": {
+      "type": "string",
+      "pattern": "^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?([.][a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)*)?$"
+    },
+    "namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"},
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*(:[0-9]+)?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+$"},
+        "digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}
+      },
+      "required": ["repository", "digest"]
+    },
+    "quantities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {"type": "string", "pattern": "^[0-9]+([.][0-9]+)?m?$"},
+        "memory": {"type": "string", "pattern": "^[1-9][0-9]*[KMGTPE]i?$"}
+      },
+      "required": ["cpu", "memory"]
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "platform": {"type": "string", "enum": ["kubernetes", "openshift"]},
+        "host": {"$ref": "#/definitions/optionalName"},
+        "appsDomain": {"$ref": "#/definitions/optionalName"}
+      },
+      "required": ["platform", "host", "appsDomain"]
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"app": {"$ref": "#/definitions/image"}, "valkey": {"$ref": "#/definitions/image"}},
+      "required": ["app", "valkey"]
+    },
+    "application": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "pdb": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"enabled": {"type": "boolean"}},
+          "required": ["enabled"]
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"requests": {"$ref": "#/definitions/quantities"}, "limits": {"$ref": "#/definitions/quantities"}},
+          "required": ["requests", "limits"]
+        }
+      },
+      "required": ["replicas", "pdb", "resources"]
+    },
+    "exposure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {"type": "string", "enum": ["auto", "none", "route", "ingress", "gateway"]},
+        "route": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "termination": {"type": "string", "enum": ["passthrough", "reencrypt"]},
+            "destinationCA": {"type": "string"}
+          },
+          "required": ["termination", "destinationCA"]
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "controller": {"type": "string", "enum": ["haproxy", "traefik"]},
+            "className": {"$ref": "#/definitions/optionalName"},
+            "tlsSecretName": {"$ref": "#/definitions/optionalName"},
+            "serversTransport": {"type": "string", "pattern": "^([a-z0-9.-]+@(file|kubernetescrd))?$"}
+          },
+          "required": ["controller", "className", "tlsSecretName", "serversTransport"]
+        },
+        "gateway": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {"$ref": "#/definitions/optionalName"},
+            "namespace": {"$ref": "#/definitions/optionalName"},
+            "sectionName": {"$ref": "#/definitions/optionalName"}
+          },
+          "required": ["name", "namespace", "sectionName"]
+        }
+      },
+      "required": ["type", "route", "ingress", "gateway"]
+    },
+    "postgresql": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "namespace": {"$ref": "#/definitions/namespace"},
+        "podLabels": {"type": "object", "additionalProperties": {"type": "string"}, "minProperties": 1},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+      },
+      "required": ["namespace", "podLabels", "port"]
+    },
+    "valkey": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"maxMemoryMi": {"type": "integer", "minimum": 1, "maximum": 512}},
+          "required": ["maxMemoryMi"]
+        },
+        "sessions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"maxMemoryMi": {"type": "integer", "minimum": 1, "maximum": 64}},
+          "required": ["maxMemoryMi"]
+        }
+      },
+      "required": ["payload", "sessions"]
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dns": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespace": {"$ref": "#/definitions/optionalName"},
+            "podLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+            "ports": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "uniqueItems": true}
+          },
+          "required": ["namespace", "podLabels", "ports"]
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespace": {"$ref": "#/definitions/optionalName"},
+            "podLabels": {"type": "object", "additionalProperties": {"type": "string"}}
+          },
+          "required": ["namespace", "podLabels"]
+        },
+        "identityEgressCIDRs": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^[0-9a-fA-F.:]+/[1-9][0-9]{0,2}$"},
+          "uniqueItems": true
+        }
+      },
+      "required": ["dns", "ingress", "identityEgressCIDRs"]
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fsGroup": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "secrets": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gateway": {"$ref": "#/definitions/name"},
+            "core": {"$ref": "#/definitions/name"},
+            "payload": {"$ref": "#/definitions/name"},
+            "sessions": {"$ref": "#/definitions/name"}
+          },
+          "required": ["gateway", "core", "payload", "sessions"]
+        },
+        "leaseConfigMap": {"$ref": "#/definitions/name"}
+      },
+      "required": ["fsGroup", "secrets", "leaseConfigMap"]
+    },
+    "observability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"enabled": {"type": "boolean"}},
+      "required": ["enabled"]
+    },
+    "development": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "identityAdministration": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "bootstrapSecret": {"$ref": "#/definitions/name"},
+            "providerSecret": {"$ref": "#/definitions/name"}
+          },
+          "required": ["enabled", "bootstrapSecret", "providerSecret"]
+        }
+      },
+      "required": ["identityAdministration"]
+    }
+  },
+  "required": ["global", "images", "application", "exposure", "postgresql", "valkey", "network", "security", "observability", "development"]
+}

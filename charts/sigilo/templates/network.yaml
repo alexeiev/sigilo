@@ -1,3 +1,9 @@
+{{- $os := eq .Values.global.platform "openshift" }}
+{{- $type := include "sigilo.exposure" . }}
+{{- $dns := .Values.network.dns }}
+{{- $dnsNamespace := default (ternary "openshift-dns" "kube-system" $os) $dns.namespace }}
+{{- $dnsLabels := default (ternary (dict "dns.operator.openshift.io/daemonset-dns" "default") (dict "k8s-app" "kube-dns") $os) $dns.podLabels }}
+{{- $dnsPorts := default (ternary (list 53 5353) (list 53) $os) $dns.ports }}
 {{- $root := . }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -24,7 +30,9 @@ spec:
       ports:
         - {protocol: TCP, port: {{ if eq $name "core" }}9443{{ else }}6379{{ end }}}
 {{- end }}
-{{- if .Values.route.enabled }}
+{{- if ne $type "none" }}
+{{- $ns := .Values.network.ingress.namespace }}
+{{- if eq $type "route" }}{{ $ns = default "openshift-ingress" $ns }}{{ end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -38,7 +46,11 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.route.routerNamespace | quote }}
+              kubernetes.io/metadata.name: {{ required "set network.ingress.namespace to the ingress controller namespace" $ns | quote }}
+          {{- with .Values.network.ingress.podLabels }}
+          podSelector:
+            matchLabels: {{- toYaml . | nindent 14 }}
+          {{- end }}
       ports: [{protocol: TCP, port: 8443}]
 {{- end }}
 {{- range $name, $destinations := dict "gateway" (dict "core" 9443 "sessions" 6379) "core" (dict "payload" 6379) }}
@@ -61,24 +73,24 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $root.Values.postgres.namespace | quote }}
+              kubernetes.io/metadata.name: {{ $root.Values.postgresql.namespace | quote }}
           podSelector:
-            matchLabels: {{- toYaml $root.Values.postgres.podLabels | nindent 14 }}
-      ports: [{protocol: TCP, port: {{ $root.Values.postgres.port }}}]
+            matchLabels: {{- toYaml $root.Values.postgresql.podLabels | nindent 14 }}
+      ports: [{protocol: TCP, port: {{ $root.Values.postgresql.port }}}]
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $root.Values.dns.namespace | quote }}
+              kubernetes.io/metadata.name: {{ $dnsNamespace | quote }}
           podSelector:
-            matchLabels: {{- toYaml $root.Values.dns.podLabels | nindent 14 }}
+            matchLabels: {{- toYaml $dnsLabels | nindent 14 }}
       ports:
-        {{- range $root.Values.dns.ports }}
+        {{- range $dnsPorts }}
         - {protocol: UDP, port: {{ . }}}
         - {protocol: TCP, port: {{ . }}}
         {{- end }}
-    {{- if and (eq $name "gateway") $root.Values.identityEgressCIDRs }}
+    {{- if and (eq $name "gateway") $root.Values.network.identityEgressCIDRs }}
     - to:
-        {{- range $cidr := $root.Values.identityEgressCIDRs }}
+        {{- range $cidr := $root.Values.network.identityEgressCIDRs }}
         - ipBlock:
             cidr: {{ $cidr | quote }}
         {{- end }}

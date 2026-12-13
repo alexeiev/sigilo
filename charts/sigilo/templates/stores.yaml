@@ -1,7 +1,7 @@
-{{- $digest := required "storeImage.digest is required" .Values.storeImage.digest }}
-{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $digest) }}{{ fail "storeImage.digest must be an immutable SHA-256 digest" }}{{ end }}
+{{- $digest := required "images.valkey.digest is required" .Values.images.valkey.digest }}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $digest) }}{{ fail "images.valkey.digest must be an immutable SHA-256 digest" }}{{ end }}
 {{- $root := . }}
-{{- range $name, $secret := dict "payload" .Values.credentials.payload "sessions" .Values.credentials.sessions }}
+{{- range $name, $secret := dict "payload" .Values.security.secrets.payload "sessions" .Values.security.secrets.sessions }}
 {{- $labels := include "sigilo.selector" (dict "root" $root "name" $name) }}
 ---
 apiVersion: v1
@@ -35,7 +35,7 @@ data:
     aclfile /run/sigilo/users.acl
     save ""
     appendonly no
-    maxmemory {{ if eq $name "payload" }}512mb{{ else }}64mb{{ end }}
+    maxmemory {{ (index $root.Values.valkey $name).maxMemoryMi | int }}mb
     maxmemory-policy noeviction
     dir /data
 ---
@@ -54,12 +54,13 @@ spec:
     metadata:
       labels: {{- $labels | nindent 8 }}
     spec:
+      nodeSelector: {kubernetes.io/os: linux, kubernetes.io/arch: amd64}
       serviceAccountName: {{ $root.Release.Name }}-{{ $name }}
       automountServiceAccountToken: false
-      securityContext: {{- include "sigilo.podSecurity" . | nindent 8 }}
+      securityContext: {{- include "sigilo.podSecurity" $root | nindent 8 }}
       containers:
         - name: valkey
-          image: {{ printf "%s@%s" $root.Values.storeImage.repository $digest | quote }}
+          image: {{ printf "%s@%s" $root.Values.images.valkey.repository $digest | quote }}
           command: ["valkey-server", "/etc/sigilo/valkey.conf"]
           workingDir: /data
           securityContext: {{- include "sigilo.containerSecurity" . | nindent 12 }}

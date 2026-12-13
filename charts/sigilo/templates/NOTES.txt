@@ -1,0 +1,7 @@
+Sigilo {{ .Chart.AppVersion }} · {{ .Values.global.platform }} · {{ include "sigilo.exposure" . }}
+
+Confira os pods e a origem HTTPS no namespace {{ .Release.Namespace }} antes de abrir o tráfego.
+kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+{{ if eq (include "sigilo.exposure" .) "route" }}
+oc -n {{ .Release.Namespace }} get route {{ .Release.Name }}-gateway
+{{ end }}

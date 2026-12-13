@@ -1,6 +1,6 @@
-# Instalar o Sigilo no OpenShift
+# Instalar o Sigilo no Kubernetes e OpenShift
 
-O chart **0.1.4** usa as imagens Linux AMD64 da [release v1.0.0](https://github.com/alexeiev/sigilo/releases/tag/v1.0.0). Use o diretório [charts/sigilo](../../charts/sigilo) desta revisão. O código-fonte da tag Git `v1.0.0` contém o chart anterior, que exigia os digests na linha de comando.
+O chart **0.2.0** usa as imagens Linux AMD64 da [release v1.0.0](https://github.com/alexeiev/sigilo/releases/tag/v1.0.0). Use o [chart desta revisão](../../charts/sigilo) ou o pacote OCI após a [publicação no GHCR](DOCKER-HUB.md#publicar-o-chart). A tag Git da aplicação contém o chart antigo. Para atualizar, siga a [migração de 0.1.4](../../charts/sigilo/README.md#migração-de-014) antes do upgrade.
 
 ## Conferir as imagens
 
@@ -35,14 +35,14 @@ Compare o resultado com a tabela e as [notas da versão](DOCKER-HUB.md#verificar
 
 ## Preparar o ambiente
 
-- Use um projeto dedicado, nós Linux AMD64, acesso ao Docker Hub e uma conta com as permissões necessárias no projeto. Em clusters mistos, restrinja o agendamento do projeto aos nós compatíveis. Verifique a SCC `restricted-v2`, UID arbitrário, filesystem raiz somente leitura e aplicação de NetworkPolicies.
+- Use um namespace dedicado. A política de negação padrão abrange todo o namespace. Os pods exigem nós Linux AMD64 e acesso às imagens do Docker Hub. Confira se o CNI aplica NetworkPolicies de entrada e saída, com DNS e seletor de primário válidos. No Kubernetes, use Pod Security Restricted e valide `security.fsGroup` para ler os Secrets. No OpenShift, valide SCC `restricted-v2` com UID e grupo atribuídos pela plataforma.
 - Provisione o primário externo de PostgreSQL, execute as [migrações](../../backend/migrations) com uma conta dedicada e configure [permissões separadas](../../backend/db) para os serviços. Uma autoridade externa deve manter a geração ativa em `lease.json` no ConfigMap `sigilo-active-lease`.
-- Configure OAuth nativo do OpenShift ou Keycloak OIDC com mapeamentos explícitos. IBM IAM exige validação específica. Mantenha `devIdentityAdministration.enabled=false`.
-- Confira os seletores de DNS, roteador e PostgreSQL, incluindo o ingresso no namespace de dados. Autorize em `identityEgressCIDRs` apenas os destinos aprovados do provedor em HTTPS. A lista vazia bloqueia essa saída.
+- Configure OAuth nativo do OpenShift ou Keycloak OIDC com mapeamentos explícitos. IBM IAM exige validação específica. Mantenha `development.identityAdministration.enabled=false`.
+- Confira os seletores de DNS, roteador e PostgreSQL, incluindo o ingresso no namespace de dados. Autorize em `network.identityEgressCIDRs` apenas os destinos aprovados do provedor em HTTPS. A lista vazia bloqueia essa saída.
 - A Route padrão usa passthrough. O certificado do Gateway deve cobrir o DNS público e o do núcleo deve cobrir `sigilo-core.sigilo.svc` para a release e o namespace abaixo. O certificado cliente do Gateway deve incluir a URI `spiffe://sigilo.test/gateway`. Valide TLS em todas as conexões.
 - Mantenha os Valkeys sem swap, dumps, volumes persistentes, AOF, RDB ou backups. A substituição dos pods pode invalidar links e sessões. Planeje a janela de atualização antes de trocar imagens.
 
-Provisione os quatro Secrets fora do Git e do Helm. Os [templates](../../charts/sigilo/templates) montam seus arquivos em `/run/sigilo`. Confira a leitura pelo UID atribuído pela SCC.
+Provisione os quatro Secrets fora do Git e do Helm. Os [templates](../../charts/sigilo/templates) montam seus arquivos em `/run/sigilo`. Confira a leitura pelo usuário efetivo dos pods.
 
 | Secret padrão | Arquivos |
 | --- | --- |
@@ -50,35 +50,73 @@ Provisione os quatro Secrets fora do Git e do Helm. Os [templates](../../charts/
 | `sigilo-core-files` | `server.crt`, `server.key`, `gateway-ca.crt`, `core.dsn`, CA do PostgreSQL, `cache-password`, `cache-ca.crt`, `cache-client.crt` e `cache-client.key` |
 | `sigilo-payload-files` e `sigilo-sessions-files` | Em cada Secret, `server.crt`, `server.key`, `client-ca.crt` e `users.acl`. Use contas, certificados e ACLs distintos para cada serviço. |
 
-## Validar e instalar
+## Escolher a plataforma
 
-Crie um arquivo local de valores **sem credenciais** fora do repositório, por exemplo `$HOME/sigilo-openshift.yaml`. Ajuste este trecho ao ambiente, inclusive os seletores mencionados acima. Substitua o host e a rede de exemplo pelos valores aprovados.
+Use um único arquivo local `$HOME/sigilo.yaml` **sem credenciais** com os ajustes do ambiente. Os exemplos abaixo são alternativos. Em ambos revise `postgresql`, `network.dns`, `network.ingress` e `network.identityEgressCIDRs`. Mantenha o tráfego externo bloqueado até o aceite.
+
+### OpenShift com descoberta do domínio
 
 ```yaml
-originHost: sigilo.apps.example.org
-identityEgressCIDRs:
-  - 192.0.2.10/32
+global:
+  platform: openshift
+  host: sigilo
 ```
 
-Com o `oc` autenticado, confirme o contexto e o projeto. Os comandos assumem o nome de release `sigilo` e o projeto existente `sigilo`. Para homologação em Single Node OpenShift, acrescente `-f charts/sigilo/values-sno.yaml` antes do arquivo local nos comandos Helm. Esse perfil desabilita os PodDisruptionBudgets.
+O prefixo é o nome curto informado ou o nome da release. Para `sigilo` e domínio `apps.example.org`, o resultado é `sigilo.apps.example.org`. Reserve um prefixo único no cluster. A Route e `SIGILO_PUBLIC_ORIGIN` são renderizados juntos. O instalador lê o recurso de cluster [Ingress da API de configuração do OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/config_apis/ingress-config-openshift-io-v1). A aplicação continua sem token de ServiceAccount.
 
 ```bash
-oc whoami --show-server
-oc project -q
-valores="$HOME/sigilo-openshift.yaml"
+oc auth can-i get ingresses.config.openshift.io/cluster
+oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.appsDomain}{"\n"}{.spec.domain}{"\n"}'
+```
+
+Use a primeira linha não vazia. Confirme previamente o SAN do certificado público e o callback do provedor. Para [lookup do Helm](https://helm.sh/docs/chart_template_guide/functions_and_pipelines/#using-the-lookup-function) use instalação conectada ou `--dry-run=server`. Para GitOps, lint, template offline ou sem acesso ao recurso, configure `global.appsDomain: apps.example.org` junto ao nome curto ou informe o FQDN em `global.host`. O FQDN tem prioridade. Para homologação em Single Node OpenShift, ajuste `application.pdb.enabled: false`.
+
+### Kubernetes com Ingress
+
+```yaml
+global:
+  platform: kubernetes
+  host: sigilo.example.org
+exposure:
+  type: ingress
+  ingress:
+    className: haproxy
+    controller: haproxy
+network:
+  ingress:
+    namespace: haproxy-controller
+```
+
+Este exemplo usa [HAProxy Technologies com TLS passthrough](https://www.haproxy.com/documentation/kubernetes-ingress/community/configuration-reference/ingress/). Confira a classe real, os pods de origem e o namespace do controlador. Para [Traefik](https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/ingress/) e [Gateway API](https://gateway-api.sigs.k8s.io/reference/api-types/tlsroute/), siga os [exemplos do chart](../../charts/sigilo/README.md#kubernetes). Sem exposição configurada, permanece o bloqueio de entrada externa. O DNS padrão seleciona CoreDNS em `kube-system`. Ajuste para o seu cluster se necessário.
+
+## Validar e instalar
+
+Confirme o contexto e o namespace existente. Use o mesmo nome de release em todos os comandos. Para renderizar offline no OpenShift, defina o domínio explicitamente.
+
+```bash
+kubectl config current-context
+valores="$HOME/sigilo.yaml"
 helm lint --strict charts/sigilo -f "$valores"
 helm template sigilo charts/sigilo -n sigilo -f "$valores" |
-  oc apply --dry-run=server -n sigilo -f -
+  kubectl apply --dry-run=server -n sigilo -f -
+```
+
+Para validar com descoberta no OpenShift, substitua a renderização local por este comando.
+
+```bash
+helm upgrade --install sigilo charts/sigilo -n sigilo -f "$HOME/sigilo.yaml" \
+  --reset-values --dry-run=server
 ```
 
 Em um ambiente gerenciado por GitOps, promova a revisão pelo controlador autorizado. Para uma instalação ou atualização manual aprovada, execute após a validação e com o tráfego externo bloqueado.
 
 ```bash
-helm upgrade --install sigilo charts/sigilo -n sigilo -f "$valores" \
+helm upgrade --install sigilo charts/sigilo -n sigilo -f "$HOME/sigilo.yaml" \
   --reset-values --wait --timeout 10m
 helm status sigilo -n sigilo
-oc -n sigilo get deployments,statefulsets -o custom-columns='NOME:.metadata.name,IMAGEM:.spec.template.spec.containers[*].image'
+kubectl -n sigilo get deployments,statefulsets -o custom-columns='NOME:.metadata.name,IMAGEM:.spec.template.spec.containers[*].image'
+# Apenas para o perfil Route no OpenShift
 oc -n sigilo get route sigilo-gateway -o custom-columns='HOST:.spec.host,TLS:.spec.tls.termination'
 ```
 
-Confira os quatro workloads, os dois digests, a Route e a prontidão dos pods. Homologue autenticação, consumo concorrente com dados fictícios, isolamento e recuperação antes de abrir o tráfego. Na perda da autoridade de estado, isole o primário antigo e os caches, interrompa as leases e mantenha o tráfego fechado. A recuperação exige nova geração, stores vazios e invalidação dos links e credenciais anteriores.
+Confira os quatro workloads, os dois digests, a exposição selecionada e a prontidão dos pods. Homologue autenticação, consumo concorrente com dados fictícios, isolamento e recuperação antes de abrir o tráfego. Na perda da autoridade de estado, isole o primário antigo e os caches, interrompa as leases e mantenha o tráfego fechado. A recuperação exige nova geração, stores vazios e invalidação dos links e credenciais anteriores.
