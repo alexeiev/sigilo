@@ -79,3 +79,26 @@ cosign verify \
 ```
 
 A rota opcional `/download/cli` usa uma assinatura SSH separada da assinatura Cosign da release. A CI não recebe a chave SSH. Em builds separados que habilitem o instalador, o BuildKit recebe a chave de assinatura em `sigiloctl_signer` e a lista pública de signatários em `sigiloctl_allowed_signers`, com identidade SSH `sigiloctl`. Invalide o cache da etapa `cli` ao trocar ou remover o signatário. Para usar a CLI, siga a [compilação pelo código-fonte](../../README.md#sigiloctl).
+
+## Publicar o chart
+
+O chart e a aplicação têm versões independentes. A tag da aplicação `v1.0.0` identifica as imagens já assinadas. Uma tag **nova** `chart-v0.2.0` identifica o chart de versão `0.2.0`. A tag do chart não atualiza as imagens no Docker Hub, a tag `latest` ou o GitHub Release da aplicação.
+
+1. Em uma branch de trabalho, revise `Chart.yaml`, `values.yaml`, a anotação `artifacthub.io/images`, o README, a licença e as expectativas do teste de plataforma. Use apenas digests assinados da versão declarada em `appVersion`. Execute `make test-platform` e `ah lint --kind helm --path charts`. Promova por PR para `dev` e depois para `main`.
+2. Confira o artefato `helm-chart` da CI, incluindo `SHA256SUMS`. Inspecione os arquivos do pacote, pois poderão ficar acessíveis sem autenticação. Verifique a permissão de escrita do workflow no pacote `alexeiev/charts/sigilo` se este já existir. A publicação usa o `GITHUB_TOKEN` temporário com `packages: write` somente no job de distribuição. A assinatura usa OIDC.
+3. Após autorização de publicação e confirmação da CI da revisão em `origin/main`, crie a tag anotada. Exemplo para a primeira versão do chart OCI.
+
+   ```bash
+   git fetch origin main --tags
+   git tag -a chart-v0.2.0 origin/main -m "Sigilo Helm chart 0.2.0"
+   git push origin refs/tags/chart-v0.2.0
+   ```
+
+4. A CI verifica a origem e a versão, executa a matriz, o Gitleaks e os testes das imagens. A suíte de plataforma testa o pacote e valida os metadados com a CLI do Artifact Hub. O job do GHCR verifica o checksum e as assinaturas das imagens referenciadas. Publica o mesmo arquivo em `oci://ghcr.io/alexeiev/charts/sigilo`, lê por digest, compara os bytes e assina o manifesto OCI com Cosign. Confira o digest no resumo e siga o [guia de verificação do chart](../../charts/sigilo/README.md#instalação-por-oci).
+5. Se o envio concluir e uma verificação posterior falhar, bloqueie o uso da versão até investigar o digest, o pacote e as assinaturas. A pipeline recusa substituir uma versão já publicada. Preserve as tags existentes e use nova versão para correções.
+
+### Cadastro e indexação no Artifact Hub
+
+O primeiro pacote de uma conta pessoal é privado por padrão. Com autorização específica do proprietário, altere a [visibilidade do pacote no GHCR](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) para pública. Essa mudança é irreversível para o pacote. O repositório de código pode continuar privado. Valide o acesso anônimo ao chart antes do cadastro.
+
+No painel do [Artifact Hub](https://artifacthub.io/docs/topics/repositories/helm-charts/), registre uma vez o repositório do tipo Helm com URL `oci://ghcr.io/alexeiev/charts/sigilo`. O catálogo indexa automaticamente as próximas versões SemVer. Para associar os metadados do repositório, configure no GitHub a variável de repositório opcional `ARTIFACTHUB_REPOSITORY_ID` com o UUID atribuído pelo catálogo. A próxima publicação envia `artifacthub-repo.yml` via ORAS com a tag especial `artifacthub.io`. O workflow não muda visibilidade nem cria uma conta no catálogo.
