@@ -29,9 +29,9 @@ Use Docker local com containers Linux, Bash, curl, OpenSSL 3 ou superior e Pytho
 | `SIGILO_TEST_G4=1 make test-browser` | Firefox, login do destinatário e interoperabilidade CLI ↔ navegador |
 | `make test-hardening` e `make test-load` | Quotas, retenção e carga sintética |
 | `make test-recovery` e `make test-pitr` | Promoção de réplica e recuperação até um ponto no tempo |
-| `make test-platform` | Helm, admissão e políticas de rede em cluster kind temporário |
+| `make test-platform` | Helm, instalação e atualização em kind, descoberta OpenShift simulada, admissão e políticas de rede |
 
-Para o navegador, instale Firefox, GeckoDriver e o `certutil` do NSS. Indique os executáveis por `SIGILO_FIREFOX`, `SIGILO_GECKODRIVER` e `SIGILO_CERTUTIL`. O teste de plataforma usa Helm, kind e kubectl. A CI inclui os testes básicos de `smoke` e `test-auth` nos alvos de integração.
+Para o navegador, instale Firefox, GeckoDriver e o `certutil` do NSS. Indique os executáveis por `SIGILO_FIREFOX`, `SIGILO_GECKODRIVER` e `SIGILO_CERTUTIL`. O teste de plataforma usa Helm, kind e kubectl. Para mudanças no chart, valide também com `ah lint --kind helm --path charts` e consulte a [publicação OCI](docs/operations/DOCKER-HUB.md#publicar-o-chart). A CI inclui os testes básicos de `smoke` e `test-auth` nos alvos de integração.
 
 ## Abrir um pull request
 

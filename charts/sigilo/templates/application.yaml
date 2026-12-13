@@ -1,11 +1,13 @@
-{{- $digest := required "appImage.digest is required" .Values.appImage.digest }}
-{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $digest) }}{{ fail "appImage.digest must be an immutable SHA-256 digest" }}{{ end }}
-{{- $credentials := list .Values.credentials.gateway .Values.credentials.core .Values.credentials.payload .Values.credentials.sessions }}
+{{- $host := include "sigilo.host" . }}
+{{- $exposure := include "sigilo.exposure" . }}
+{{- $digest := required "images.app.digest is required" .Values.images.app.digest }}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $digest) }}{{ fail "images.app.digest must be an immutable SHA-256 digest" }}{{ end }}
+{{- $credentials := list .Values.security.secrets.gateway .Values.security.secrets.core .Values.security.secrets.payload .Values.security.secrets.sessions }}
 {{- if or (has "" $credentials) (ne (len (uniq $credentials)) 4) }}{{ fail "four distinct Secret names are required" }}{{ end }}
 {{- $root := . }}
 {{- range $name, $spec := dict
-  "gateway" (dict "command" "gateway" "port" 8443 "secret" .Values.credentials.gateway)
-  "core" (dict "command" "secret-service" "port" 9443 "secret" .Values.credentials.core) }}
+  "gateway" (dict "command" "gateway" "port" 8443 "secret" .Values.security.secrets.gateway)
+  "core" (dict "command" "secret-service" "port" 9443 "secret" .Values.security.secrets.core) }}
 {{- $labels := include "sigilo.selector" (dict "root" $root "name" $name) }}
 ---
 apiVersion: v1
@@ -17,6 +19,11 @@ automountServiceAccountToken: false
 apiVersion: v1
 kind: Service
 metadata:
+  {{- if and (eq $name "gateway") (eq $exposure "ingress") (eq $root.Values.exposure.ingress.controller "traefik") }}
+  annotations:
+    traefik.ingress.kubernetes.io/service.serversscheme: https
+    traefik.ingress.kubernetes.io/service.serverstransport: {{ required "Traefik requires exposure.ingress.serversTransport" $root.Values.exposure.ingress.serversTransport | quote }}
+  {{- end }}
   name: {{ $root.Release.Name }}-{{ $name }}
 spec:
   selector: {{- $labels | nindent 4 }}
@@ -30,16 +37,17 @@ kind: Deployment
 metadata:
   name: {{ $root.Release.Name }}-{{ $name }}
 spec:
-  replicas: {{ $root.Values.replicas }}
+  replicas: {{ $root.Values.application.replicas }}
   selector:
     matchLabels: {{- $labels | nindent 6 }}
   template:
     metadata:
       labels: {{- $labels | nindent 8 }}
     spec:
+      nodeSelector: {kubernetes.io/os: linux, kubernetes.io/arch: amd64}
       serviceAccountName: {{ $root.Release.Name }}-{{ $name }}
       automountServiceAccountToken: false
-      securityContext: {{- include "sigilo.podSecurity" . | nindent 8 }}
+      securityContext: {{- include "sigilo.podSecurity" $root | nindent 8 }}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -48,15 +56,13 @@ spec:
             matchLabels: {{- $labels | nindent 14 }}
       containers:
         - name: {{ $name }}
-          image: {{ printf "%s@%s" $root.Values.appImage.repository $digest | quote }}
+          image: {{ printf "%s@%s" $root.Values.images.app.repository $digest | quote }}
           command: ["/opt/sigilo/bin/{{ $spec.command }}"]
           securityContext: {{- include "sigilo.containerSecurity" . | nindent 12 }}
           ports:
             - name: https
               containerPort: {{ $spec.port }}
-          resources:
-            requests: {cpu: 100m, memory: 64Mi}
-            limits: {cpu: "1", memory: 256Mi}
+          resources: {{- toYaml $root.Values.application.resources | nindent 12 }}
           startupProbe:
             tcpSocket: {port: https}
             periodSeconds: 2
@@ -80,12 +86,12 @@ spec:
             - {name: SIGILO_CLIENT_CERT, value: /run/sigilo/core-client.crt}
             - {name: SIGILO_CLIENT_KEY, value: /run/sigilo/core-client.key}
             - {name: SIGILO_SECRET_ORIGIN, value: "https://{{ $root.Release.Name }}-core.{{ $root.Release.Namespace }}.svc:9443"}
-            - {name: SIGILO_PUBLIC_ORIGIN, value: {{ printf "https://%s" $root.Values.originHost | quote }}}
-            {{- if $root.Values.devIdentityAdministration.enabled }}
+            - {name: SIGILO_PUBLIC_ORIGIN, value: {{ printf "https://%s" $host | quote }}}
+            {{- if $root.Values.development.identityAdministration.enabled }}
             - {name: SIGILO_AUTH_CONFIG_FILE, value: /run/sigilo/auth-dev.json}
             - {name: SIGILO_DEV_ADMIN_BOOTSTRAP_FILE, value: /run/sigilo-admin/key}
             - {name: SIGILO_DEV_PROVIDER_KEY_FILE, value: /run/sigilo-provider-encryption/key}
-            - {name: SIGILO_DEV_ISSUER_EGRESS_CIDRS, value: {{ join " " $root.Values.identityEgressCIDRs | quote }}}
+            - {name: SIGILO_DEV_ISSUER_EGRESS_CIDRS, value: {{ join " " $root.Values.network.identityEgressCIDRs | quote }}}
             {{- else }}
             - {name: SIGILO_AUTH_CONFIG_FILE, value: /run/sigilo/auth.json}
             {{- end }}
@@ -104,7 +110,7 @@ spec:
             - {name: config, mountPath: /run/sigilo, readOnly: true}
             - {name: lease, mountPath: /run/sigilo-lease, readOnly: true}
             - {name: probe, mountPath: /run/sigilo-probe}
-            {{- if and (eq $name "gateway") $root.Values.devIdentityAdministration.enabled }}
+            {{- if and (eq $name "gateway") $root.Values.development.identityAdministration.enabled }}
             - {name: dev-admin-bootstrap, mountPath: /run/sigilo-admin, readOnly: true}
             - {name: dev-provider-key, mountPath: /run/sigilo-provider-encryption, readOnly: true}
             {{- end }}
@@ -115,23 +121,23 @@ spec:
             defaultMode: 0440
         - name: lease
           configMap:
-            name: {{ $root.Values.leaseConfigMap }}
+            name: {{ $root.Values.security.leaseConfigMap }}
             items: [{key: lease.json, path: lease.json}]
-        {{- if and (eq $name "gateway") $root.Values.devIdentityAdministration.enabled }}
+        {{- if and (eq $name "gateway") $root.Values.development.identityAdministration.enabled }}
         - name: dev-admin-bootstrap
           secret:
-            secretName: {{ default "sigilo-dev-admin-bootstrap" $root.Values.devIdentityAdministration.bootstrapSecret | quote }}
+            secretName: {{ default "sigilo-dev-admin-bootstrap" $root.Values.development.identityAdministration.bootstrapSecret | quote }}
             defaultMode: 0440
             items: [{key: key, path: key}]
         - name: dev-provider-key
           secret:
-            secretName: sigilo-dev-provider-encryption
+            secretName: {{ $root.Values.development.identityAdministration.providerSecret }}
             defaultMode: 0440
             items: [{key: key, path: key}]
         {{- end }}
         - name: probe
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
-{{- if and $root.Values.pdb.enabled (gt (int $root.Values.replicas) 1) }}
+{{- if and $root.Values.application.pdb.enabled (gt (int $root.Values.application.replicas) 1) }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -143,3 +149,4 @@ spec:
     matchLabels: {{- $labels | nindent 6 }}
 {{- end }}
 {{- end }}
+{{ include "sigilo.expose" (dict "root" . "host" $host "type" $exposure) }}

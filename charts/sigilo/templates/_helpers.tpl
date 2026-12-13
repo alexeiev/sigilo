@@ -2,14 +2,59 @@
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .name }}
 {{- end -}}
+
 {{- define "sigilo.podSecurity" -}}
 runAsNonRoot: true
+{{- if eq .Values.global.platform "kubernetes" }}
+fsGroup: {{ .Values.security.fsGroup }}
+{{- end }}
 seccompProfile:
   type: RuntimeDefault
 {{- end -}}
+
 {{- define "sigilo.containerSecurity" -}}
 allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 capabilities:
   drop: ["ALL"]
+{{- end -}}
+
+{{- define "sigilo.exposure" -}}
+{{- $type := .Values.exposure.type -}}
+{{- if eq $type "auto" -}}
+  {{- if eq .Values.global.platform "openshift" -}}
+    {{- $type = "route" -}}
+  {{- else -}}
+    {{- $type = ternary "ingress" "none" (ne .Values.exposure.ingress.className "") -}}
+  {{- end -}}
+{{- end -}}
+{{- if and (eq $type "route") (ne .Values.global.platform "openshift") -}}
+  {{- fail "exposure.type=route requires global.platform=openshift" -}}
+{{- end -}}
+{{- $type -}}
+{{- end -}}
+
+{{- define "sigilo.host" -}}
+{{- $host := .Values.global.host -}}
+{{- if eq .Values.global.platform "openshift" -}}
+  {{- if not (contains "." $host) -}}
+    {{- $domain := .Values.global.appsDomain -}}
+    {{- if not $domain -}}
+      {{- $ingress := lookup "config.openshift.io/v1" "Ingress" "" "cluster" -}}
+      {{- if $ingress -}}
+        {{- $domain = default $ingress.spec.domain $ingress.spec.appsDomain -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $domain = required "OpenShift: set global.appsDomain or global.host (FQDN) for offline rendering or grant the installer get on ingresses.config.openshift.io/cluster" $domain -}}
+    {{- $host = printf "%s.%s" (default .Release.Name $host) $domain -}}
+  {{- end -}}
+{{- else if .Values.global.appsDomain -}}
+  {{- fail "global.appsDomain is only supported on OpenShift" -}}
+{{- else if and (not $host) (eq (include "sigilo.exposure" .) "none") -}}
+  {{- $host = printf "%s-gateway.%s.svc" .Release.Name .Release.Namespace -}}
+{{- end -}}
+{{- if or (gt (len $host) 253) (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$" $host)) -}}
+  {{- fail "global.host must resolve to a valid DNS FQDN without scheme, path or port" -}}
+{{- end -}}
+{{- $host -}}
 {{- end -}}
