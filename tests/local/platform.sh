@@ -14,24 +14,23 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 namespace=sigilo
 chart="$root/charts/sigilo"
-digest="sha256:$(printf '%064d' 1)"
-store_digest="sha256:$(printf '%064d' 2)"
-image_args=(--set-string "appImage.digest=$digest" --set-string "storeImage.digest=$store_digest")
 node_image=kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
 
-helm lint "$chart" --strict "${image_args[@]}"
-helm lint "$chart" --strict -f "$chart/values-sno.yaml" "${image_args[@]}"
-helm template sigilo "$chart" --namespace "$namespace" "${image_args[@]}" \
+helm lint "$chart" --strict
+helm lint "$chart" --strict -f "$chart/values-sno.yaml"
+helm template sigilo "$chart" --namespace "$namespace" \
   --set observability.enabled=true > "$tmp/all.yaml"
-helm template sigilo "$chart" --namespace "$namespace" "${image_args[@]}" \
+helm template sigilo "$chart" --namespace "$namespace" \
   -f "$chart/values-sno.yaml" --set observability.enabled=true > "$tmp/sno.yaml"
-helm template sigilo "$chart" --namespace "$namespace" "${image_args[@]}" \
+helm template sigilo "$chart" --namespace "$namespace" \
   -f "$chart/values-sno.yaml" --set route.enabled=false > "$tmp/kubernetes.yaml"
-for configured in "appImage.digest=$digest" "storeImage.digest=$store_digest"; do
-  if helm template sigilo "$chart" --namespace "$namespace" --set-string "$configured" >/dev/null 2>&1; then
-    printf 'Chart rendered without both required image digests\n' >&2
-    exit 1
-  fi
+for key in appImage storeImage; do
+  for value in '' latest sha256:abcd; do
+    if helm template sigilo "$chart" --namespace "$namespace" --set-string "$key.digest=$value" >/dev/null 2>&1; then
+      printf 'Chart accepted an invalid digest for %s\n' "$key" >&2
+      exit 1
+    fi
+  done
 done
 
 (
@@ -77,7 +76,10 @@ for (const workload of workloads) {
   assert.equal(spec.automountServiceAccountToken, false);
   assert.equal(spec.securityContext.runAsUser, undefined);
   const container = spec.containers[0];
-  assert.match(container.image, /@sha256:[a-f0-9]{64}$/);
+  const expectedImage = workload.kind === 'StatefulSet'
+    ? 'docker.io/ceievfa/sigilo-valkey@sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2'
+    : 'docker.io/ceievfa/sigilo@sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60';
+  assert.equal(container.image, expectedImage);
   assert.equal(container.securityContext.readOnlyRootFilesystem, true);
   if (workload.kind === 'StatefulSet') {
     assert.equal(workload.spec.replicas, 1);

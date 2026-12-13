@@ -1,9 +1,10 @@
+# Sigilo v1.0.0, linux/amd64. Verify both signed digests before updating.
 appImage:
   repository: docker.io/ceievfa/sigilo
-  digest: ""
+  digest: "sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60"
 storeImage:
   repository: docker.io/ceievfa/sigilo-valkey
-  digest: ""
+  digest: "sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2"
 originHost: sigilo.example.invalid
 route:
   enabled: true

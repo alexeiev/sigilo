@@ -1,10 +1,11 @@
 # <img src="frontend/src/sigilo-mark.png" width="56" height="56" align="center" alt=""> Sigilo
 
+[![Versão](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/alexeiev/sigilo/releases/tag/v1.0.0)
 [![Licença GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 [![CI](https://github.com/alexeiev/sigilo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alexeiev/sigilo/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.27.5-00ADD8)](go.mod)
 [![API v1](https://img.shields.io/badge/API-v1-007ec6)](api/openapi.yaml)
-[![Chart Helm](https://img.shields.io/badge/chart-0.1.2-0f1689)](charts/sigilo/Chart.yaml)
+[![Chart Helm](https://img.shields.io/badge/chart-0.1.4-0f1689)](charts/sigilo/Chart.yaml)
 [![OpenShift](https://img.shields.io/badge/OpenShift-restricted--v2-cc0000)](docs/operations/INSTALL.md)
 
 **Segredos de visualização única** · Compartilhe uma senha ou um texto confidencial por um link temporário. O navegador ou o `sigiloctl` cifra o conteúdo antes de enviá-lo. Você pode revogar o link enquanto ele estiver ativo.
@@ -26,9 +27,9 @@ Baixe o executável da sua plataforma em [GitHub Releases](https://github.com/al
 
 | Sistema | Arquitetura | Arquivo |
 | --- | --- | --- |
-| Linux | AMD64 (x86-64) | `sigiloctl-linux-amd64` |
-| Linux | ARM64 (AArch64) | `sigiloctl-linux-arm64` |
-| macOS | ARM64 (Apple Silicon) | `sigiloctl-darwin-arm64` |
+| Linux | AMD64 (x86-64) | [`sigiloctl-linux-amd64`](https://github.com/alexeiev/sigilo/releases/latest/download/sigiloctl-linux-amd64) |
+| Linux | ARM64 (AArch64) | [`sigiloctl-linux-arm64`](https://github.com/alexeiev/sigilo/releases/latest/download/sigiloctl-linux-arm64) |
+| macOS | ARM64 (Apple Silicon) | [`sigiloctl-darwin-arm64`](https://github.com/alexeiev/sigilo/releases/latest/download/sigiloctl-darwin-arm64) |
 
 Para compilar a CLI a partir do código-fonte, use Go 1.27.5 na raiz do repositório. Os exemplos usam Bash e uma instância HTTPS já configurada.
 
@@ -80,13 +81,13 @@ Consulte o [contrato OpenAPI 3.1](api/openapi.yaml), o [protocolo criptográfico
 
 ## Instalação e imagens
 
-O [guia de instalação](docs/operations/INSTALL.md) explica como validar o chart Helm e preparar os serviços para OpenShift. O projeto está em validação. O uso em produção exige homologação do ambiente.
+O chart Helm 0.1.4 já fixa os digests assinados das duas imagens Linux AMD64 da v1.0.0. Siga o [guia de instalação no OpenShift](docs/operations/INSTALL.md) para verificar as imagens, preparar os serviços e instalar ou atualizar o Sigilo. O projeto está em validação. O uso em produção exige homologação do ambiente.
 
 O [GitHub Actions](.github/workflows/ci.yml) executa os testes em pull requests, em `main` e nas tags de versão. Com os testes aprovados, constrói e verifica `sigilo` e `sigilo-valkey`. O PR interno autorizado de `dev` para `main` publica [sigilo](https://hub.docker.com/r/ceievfa/sigilo) e [sigilo-valkey](https://hub.docker.com/r/ceievfa/sigilo-valkey) com a tag `dev-<SHA>`. Uma nova tag `vX.Y.Z` em um commit integrado à `main` publica as imagens no Docker Hub e cria a GitHub Release com os binários do `sigiloctl`. Veja [configuração, assinatura e verificação](docs/operations/DOCKER-HUB.md).
 
 ## Como contribuir
 
-Abra uma issue com o comportamento esperado e uma reprodução com dados fictícios. Para enviar código, crie uma branch a partir de `main`, inclua testes e documentação e abra um pull request. Para começar na raiz do projeto, use Go 1.27.5, Node.js 26.14.0, npm 12.2.3 e Make.
+Abra uma issue com o comportamento esperado e uma reprodução com dados fictícios. Para enviar código, crie uma branch `tipo/descricao` a partir de `dev`, inclua testes e documentação e abra um PR para `dev`. Após a validação, a promoção para `main` ocorre por um segundo PR. Para começar na raiz do projeto, use Go 1.27.5, Node.js 26.14.0, npm 12.2.3 e Make.
 
 ```sh
 make deps
