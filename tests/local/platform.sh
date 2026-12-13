@@ -112,7 +112,15 @@ for (const [component, port] of Object.entries({gateway: 8443, core: 9443, paylo
       containers: [{
         name: 'tcp',
         image: 'docker.io/library/node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c',
-        command: ['node', '-e', "require('node:net').createServer(socket => socket.end('sigilo-test')).listen(" + port + ",'0.0.0.0')"],
+        // The kubelet TCP readiness check can close before reading the reply.
+        command: ['node', '-e', `
+          require('node:net').createServer(socket => {
+            socket.on('error', error => {
+              if (!['ECONNRESET', 'EPIPE'].includes(error.code)) throw error;
+            });
+            socket.end('sigilo-test');
+          }).listen(${port}, '0.0.0.0');
+        `],
         readinessProbe: {tcpSocket: {port}},
         securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ['ALL']}}
       }]
@@ -157,34 +165,44 @@ pod_ip() { kube -n "$namespace" get "pod/network-$1" -o jsonpath='{.status.podIP
 core_ip=$(pod_ip core)
 payload_ip=$(pod_ip payload)
 sessions_ip=$(pod_ip sessions)
-tcp() {
-  kube -n "$namespace" exec "network-$1" -- node -e '
-    const client = require("node:net").connect({host: process.argv[1], port: Number(process.argv[2])});
-    client.setTimeout(800);
-    client.on("data", data => process.exit(data.toString() === "sigilo-test" ? 0 : 44));
-    client.on("timeout", () => process.exit(42));
-    client.on("error", err => process.exit(["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(err.code) ? 42 : 43));
-  ' "$2" "$3"
+# Require an explicit result from inside the Pod. An exec error is never a deny.
+probe() {
+  local expected=$1 source=$2 address=$3 port=$4 attempt result
+  for attempt in {1..10}; do
+    if result=$(kube -n "$namespace" exec "network-$source" -- node -e '
+      const client = require("node:net").connect({host: process.argv[1], port: Number(process.argv[2])});
+      function finish(result) {
+        client.destroy();
+        console.log(result);
+      }
+      client.setTimeout(1500);
+      client.on("connect", () => client.setTimeout(1500));
+      client.on("data", data => finish(data.toString() === "sigilo-test" ? "allowed" : "invalid"));
+      client.on("timeout", () => finish(client.connecting ? "blocked" : "invalid"));
+      client.on("error", err => finish(["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(err.code) ? "blocked" : err.code));
+    ' "$address" "$port"); then
+      if [[ "$result" == "$expected" || ( "$expected" == converged && "$result" == blocked ) ]]; then return 0; fi
+      # Never retry a successful unauthorized connection after convergence.
+      if [[ "$result" == invalid || ( "$result" == allowed && "$expected" == blocked ) ]]; then break; fi
+    else
+      result=exec-failed
+    fi
+    sleep 1
+  done
+  printf 'Network check %s to port %s: expected %s, got %s\n' "$source" "$port" "$expected" "$result" >&2
+  return 1
 }
 for endpoint in "$core_ip 9443" "$payload_ip 6379" "$sessions_ip 6379"; do
   read -r address port <<< "$endpoint"
-  tcp intruder "$address" "$port"
+  probe allowed intruder "$address" "$port"
 done
 kube -n "$namespace" apply -f "$tmp/policies.json"
-network_blocked() {
-  local status=0
-  tcp "$@" >/dev/null 2>&1 || status=$?
-  [[ "$status" == 42 ]]
-}
-for attempt in {1..15}; do
-  if network_blocked intruder "$core_ip" 9443; then break; fi
-  sleep 0.5
-done
-tcp gateway "$core_ip" 9443
-tcp gateway "$sessions_ip" 6379
-tcp core "$payload_ip" 6379
-network_blocked intruder "$core_ip" 9443
-network_blocked intruder "$payload_ip" 6379
-network_blocked gateway "$payload_ip" 6379
-network_blocked core "$sessions_ip" 6379
+probe converged intruder "$core_ip" 9443
+probe allowed gateway "$core_ip" 9443
+probe allowed gateway "$sessions_ip" 6379
+probe allowed core "$payload_ip" 6379
+probe blocked intruder "$core_ip" 9443
+probe blocked intruder "$payload_ip" 6379
+probe blocked gateway "$payload_ip" 6379
+probe blocked core "$sessions_ip" 6379
 printf 'G4: em kind, políticas aplicadas permitiram pares autorizados e bloquearam tráfego cruzado e intruso.\n'
