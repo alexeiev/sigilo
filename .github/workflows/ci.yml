@@ -5,7 +5,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v*', 'chart-v*']
 
 permissions:
   contents: read
@@ -36,8 +36,34 @@ jobs:
           echo "SIGILO_CERTUTIL=$(command -v certutil)" >> "$GITHUB_ENV"
           echo "SIGILO_FIREFOX=$(command -v firefox)" >> "$GITHUB_ENV"
           echo "SIGILO_TEST_G4=1" >> "$GITHUB_ENV"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        if: matrix.suite == 'test-platform'
+        with:
+          version: v4.3.3
+          checksum-policy: required
       - name: Executar a suíte
+        env:
+          SIGILO_CHART_OUTPUT: ${{ runner.temp }}/helm-chart
         run: make "${{ matrix.suite }}"
+      - name: Validar o pacote testado para o Artifact Hub
+        if: matrix.suite == 'test-platform'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/helm-chart"
+          curl -fsSLo "$RUNNER_TEMP/ah.tar.gz" https://github.com/artifacthub/hub/releases/download/v1.25.0/ah_1.25.0_linux_amd64.tar.gz
+          echo "ed111d5ba60d1312a054f88660d7abd446e98e5c5c94c9e4f84c316220fb5c50  $RUNNER_TEMP/ah.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/ah.tar.gz" -C "$RUNNER_TEMP" ah
+          mkdir "$RUNNER_TEMP/catalog"
+          tar xzf sigilo-*.tgz -C "$RUNNER_TEMP/catalog"
+          "$RUNNER_TEMP/ah" lint --kind helm --path "$RUNNER_TEMP/catalog"
+          sha256sum sigilo-*.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.suite == 'test-platform'
+        with:
+          name: helm-chart
+          path: ${{ runner.temp }}/helm-chart/
+          if-no-files-found: error
+          retention-days: 7
 
   secrets:
     name: Verificar credenciais e origem
@@ -57,6 +83,13 @@ jobs:
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           git merge-base --is-ancestor HEAD origin/main
           echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+      - name: Conferir a origem e a versão do chart
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/chart-v')
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^chart-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          test "$GITHUB_REF_NAME" = "chart-v$(awk '/^version:/ {print $2}' charts/sigilo/Chart.yaml)"
       - name: Selecionar o build interno de desenvolvimento
         id: preview
         if: >-
@@ -265,3 +298,83 @@ jobs:
             --verify-tag --latest=${{ needs.publish.outputs.latest }} --title "Sigilo $GITHUB_REF_NAME" --generate-notes --notes-file images.md \
             sigiloctl-linux-amd64 sigiloctl-linux-arm64 sigiloctl-darwin-arm64 \
             sigiloctl-sha256.txt sigiloctl-sha256.sigstore.json
+
+  chart:
+    name: Publicar chart no GHCR
+    needs: [images, secrets]
+    if: >-
+      github.repository == 'alexeiev/sigilo' && github.event_name == 'push' &&
+      github.event.created && startsWith(github.ref, 'refs/tags/chart-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: helm-chart
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+          checksum-policy: required
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Preparar ORAS e verificar as imagens da release
+        shell: bash
+        run: |
+          curl -fsSLo oras.tar.gz https://github.com/oras-project/oras/releases/download/v1.4.0/oras_1.4.0_linux_amd64.tar.gz
+          echo 'd8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1  oras.tar.gz' | sha256sum -c -
+          tar xzf oras.tar.gz oras
+          file="sigilo-${GITHUB_REF_NAME#chart-v}.tgz"
+          sha256sum -c SHA256SUMS
+          test -f "$file"
+          app=$(helm show chart "$file" | awk '/^appVersion:/ {gsub(/"/,"",$2);print $2}')
+          [[ "$app" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          helm template sigilo "$file" | awk '$1=="image:" {gsub(/"/,"",$2);print $2}' | sort -u > images.txt
+          test "$(wc -l < images.txt)" -eq 2
+          while read -r image; do
+            [[ "$image" =~ ^docker\.io/ceievfa/sigilo(-valkey)?@sha256:[0-9a-f]{64}$ ]]
+            cosign verify --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/tags/v$app" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image" >/dev/null
+          done < images.txt
+      - name: Enviar, conferir o download e assinar o digest OCI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AH_ID: ${{ vars.ARTIFACTHUB_REPOSITORY_ID }}
+        run: |
+          repo=ghcr.io/alexeiev/charts/sigilo
+          version=${GITHUB_REF_NAME#chart-v}
+          if [[ -n "$AH_ID" ]]; then
+            [[ "$AH_ID" =~ ^[a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12}$ ]]
+          fi
+          export DOCKER_CONFIG="$RUNNER_TEMP/registry"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          export HELM_REGISTRY_CONFIG="$DOCKER_CONFIG/config.json"
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          if ./oras resolve "$repo:$version" > /dev/null 2>lookup.log; then
+            echo "Chart $version already exists. Refusing to overwrite." >&2
+            exit 1
+          fi
+          grep -Eiq 'not found|manifest unknown|name unknown|404' lookup.log || { cat lookup.log >&2; exit 1; }
+          helm push "sigilo-$version.tgz" oci://ghcr.io/alexeiev/charts
+          digest=$(./oras resolve "$repo:$version")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir check
+          helm pull "oci://$repo@$digest" --destination check
+          cmp "sigilo-$version.tgz" check/*.tgz
+          cosign sign --yes "$repo@$digest"
+          cosign verify --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$repo@$digest" >/dev/null
+          echo "Chart OCI $repo:$version → $digest" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$AH_ID" ]]; then
+            printf 'repositoryID: %s\n' "$AH_ID" > artifacthub-repo.yml
+            ./oras push "$repo:artifacthub.io" \
+              --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+              artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
+          fi
