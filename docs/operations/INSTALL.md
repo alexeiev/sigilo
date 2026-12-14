@@ -1,6 +1,6 @@
 # Instalar o Sigilo no Kubernetes e OpenShift
 
-O chart **0.2.0** usa as imagens Linux AMD64 da [release v1.0.0](https://github.com/alexeiev/sigilo/releases/tag/v1.0.0). Use o [chart desta revisão](../../charts/sigilo) ou o pacote OCI após a [publicação no GHCR](DOCKER-HUB.md#publicar-o-chart). A tag Git da aplicação contém o chart antigo. Para atualizar, siga a [migração de 0.1.4](../../charts/sigilo/README.md#migração-de-014) antes do upgrade.
+O chart **0.2.1** usa as imagens Linux AMD64 da [release v1.0.0](https://github.com/alexeiev/sigilo/releases/tag/v1.0.0). Use o [chart desta revisão](../../charts/sigilo) ou o pacote OCI após a [publicação no GHCR](DOCKER-HUB.md#publicar-o-chart). A tag Git da aplicação contém o chart antigo. Para atualizar, siga a [migração de 0.1.4](../../charts/sigilo/README.md#migração-de-014) antes do upgrade.
 
 ## Conferir as imagens
 
