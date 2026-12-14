@@ -9,6 +9,8 @@
 [![OpenShift](https://img.shields.io/badge/OpenShift-restricted--v2-cc0000)](docs/operations/INSTALL.md)
 
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/sigilo)](https://artifacthub.io/packages/search?repo=sigilo)
+[![Downloads do chart Helm no GHCR](https://img.shields.io/badge/dynamic/json?url=https://ghcr-badge.elias.eu.org/api/alexeiev/sigilo/charts%25252Fsigilo&query=downloadCountRaw&label=GHCR%20downloads&logo=helm&logoColor=white&color=0f1689)](https://github.com/alexeiev/sigilo/pkgs/container/charts%2Fsigilo)
+
 [![Pulls do Sigilo no Docker Hub](https://img.shields.io/docker/pulls/ceievfa/sigilo?logo=docker&label=sigilo%20pulls)](https://hub.docker.com/r/ceievfa/sigilo)
 [![Pulls do Sigilo Valkey no Docker Hub](https://img.shields.io/docker/pulls/ceievfa/sigilo-valkey?logo=docker&label=sigilo-valkey%20pulls)](https://hub.docker.com/r/ceievfa/sigilo-valkey)
 
