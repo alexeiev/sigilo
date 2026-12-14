@@ -1,6 +1,6 @@
 # Sigilo
 
-Compartilhamento de segredos de uso único com cifra no cliente. O chart 0.2.0 instala a aplicação 1.0.0 para Linux AMD64 em Kubernetes ou OpenShift. Os dois Valkeys guardam dados somente em memória. O PostgreSQL externo mantém metadados e estados de autorização.
+Compartilhamento de segredos de uso único com cifra no cliente. O chart 0.2.1 instala a aplicação 1.0.0 para Linux AMD64 em Kubernetes ou OpenShift. Os dois Valkeys guardam dados somente em memória. O PostgreSQL externo mantém metadados e estados de autorização.
 
 ## Antes de instalar
 
@@ -23,7 +23,7 @@ Após a publicação, confira a assinatura do digest OCI com Cosign 3. Use o dig
 ```bash
 repo=ghcr.io/alexeiev/charts/sigilo
 cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/alexeiev/sigilo/.github/workflows/ci.yml@refs/tags/chart-v0.2.0 \
+  --certificate-identity https://github.com/alexeiev/sigilo/.github/workflows/ci.yml@refs/tags/chart-v0.2.1 \
   "$repo@${CHART_DIGEST:?}"
 ```
 
