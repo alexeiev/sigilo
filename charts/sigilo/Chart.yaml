@@ -2,9 +2,10 @@ apiVersion: v2
 name: sigilo
 description: Compartilhamento de segredos de uso único no Kubernetes e OpenShift
 type: application
-version: 0.2.0
+version: 0.2.1
 appVersion: "1.0.0"
 home: https://github.com/alexeiev/sigilo
+icon: https://raw.githubusercontent.com/alexeiev/sigilo/f1b11e30746e9c23825b914e3650ebee063cf4dc/frontend/src/sigilo-mark.png
 sources:
   - https://github.com/alexeiev/sigilo
 maintainers:
@@ -18,9 +19,7 @@ annotations:
   artifacthub.io/category: security
   artifacthub.io/changes: |
     - kind: added
-      description: Kubernetes, Ingress, TLSRoute e descoberta do domínio OpenShift
-    - kind: changed
-      description: Valores agrupados por assunto. Consulte a migração de 0.1.4.
+      description: Ícone do Sigilo no catálogo do Artifact Hub
   artifacthub.io/images: |
     - name: sigilo
       image: docker.io/ceievfa/sigilo@sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60
