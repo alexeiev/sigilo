@@ -8,6 +8,10 @@
 [![Chart Helm](https://img.shields.io/badge/chart-0.2.0-0f1689)](charts/sigilo/Chart.yaml)
 [![OpenShift](https://img.shields.io/badge/OpenShift-restricted--v2-cc0000)](docs/operations/INSTALL.md)
 
+[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/sigilo)](https://artifacthub.io/packages/search?repo=sigilo)
+[![Pulls do Sigilo no Docker Hub](https://img.shields.io/docker/pulls/ceievfa/sigilo?logo=docker&label=sigilo%20pulls)](https://hub.docker.com/r/ceievfa/sigilo)
+[![Pulls do Sigilo Valkey no Docker Hub](https://img.shields.io/docker/pulls/ceievfa/sigilo-valkey?logo=docker&label=sigilo-valkey%20pulls)](https://hub.docker.com/r/ceievfa/sigilo-valkey)
+
 **Segredos de visualização única** · Compartilhe uma senha ou um texto confidencial por um link temporário. O navegador ou o `sigiloctl` cifra o conteúdo antes de enviá-lo. Você pode revogar o link enquanto ele estiver ativo.
 
 [Como usar](#como-usar) · [CLI](#sigiloctl) · [Instalação](docs/operations/INSTALL.md) · [Docker Hub](docs/operations/DOCKER-HUB.md) · [Contribuir](#como-contribuir)
@@ -80,6 +84,8 @@ Execute cada linha no contexto da respectiva pessoa. A CLI cria links autenticad
 Consulte o [contrato OpenAPI 3.1](api/openapi.yaml), o [protocolo criptográfico](docs/architecture/CRYPTO-PROTOCOL.md) e os [critérios de aceitação](docs/quality/ACCEPTANCE.md).
 
 ## Instalação e imagens
+
+Consulte o [chart no Artifact Hub](https://artifacthub.io/packages/helm/sigilo/sigilo) e o [total de downloads do pacote no GHCR](https://github.com/alexeiev/sigilo/pkgs/container/charts%2Fsigilo).
 
 O [chart Helm 0.2.0](charts/sigilo/README.md) instala as imagens assinadas da v1.0.0 em Kubernetes ou OpenShift com um único [values.yaml](charts/sigilo/values.yaml). No OpenShift, o Helm pode completar o nome curto da aplicação com o domínio do cluster. Consulte o [guia de instalação e migração](docs/operations/INSTALL.md) para preparar certificados, rede e serviços externos. O projeto está em validação. O uso em produção exige homologação do ambiente.
 
