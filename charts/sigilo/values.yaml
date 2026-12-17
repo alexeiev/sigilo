@@ -40,12 +40,65 @@ exposure:
     namespace: "" # vazio usa o namespace da release
     sectionName: "" # listener TLS Passthrough
 
-# Destino para a NetworkPolicy de saída. Configure a ligação ao primário nos DSNs.
+# Banco externo. As NetworkPolicies usam estes valores quando postgres.enabled é false.
+# Configure a ligação ao primário nos DSNs do Sigilo.
 postgresql:
   namespace: sigilo-data
   podLabels:
     sigilo.io/postgres-primary: "true"
   port: 5432
+
+# Subchart groundhog2k/postgres. Cria o banco sigilo numa instância de primário único.
+postgres:
+  enabled: false
+  fullnameOverride: sigilo-postgres
+  image:
+    registry: docker.io
+    repository: postgres
+    tag: "19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+  serviceAccount:
+    create: false
+    name: sigilo-postgres
+  podSecurityContext:
+    seccompProfile: {type: RuntimeDefault}
+    fsGroup: 999
+    supplementalGroups: null
+  securityContext:
+    runAsUser: 999 # null no OpenShift
+    runAsGroup: 999 # null no OpenShift
+  settings:
+    existingSecret: sigilo-postgres-auth # chave POSTGRES_PASSWORD de um Secret existente
+    authMethod: scram-sha-256
+    initDbArgs: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+    dataDir: /var/lib/postgresql
+  env:
+    - {name: POSTGRES_DB, value: sigilo}
+  args:
+    - -c
+    - ssl=on
+    - -c
+    - ssl_cert_file=/run/sigilo-postgres-tls/tls.crt
+    - -c
+    - ssl_key_file=/run/sigilo-postgres-tls/tls.key
+    - -c
+    - hba_file=/etc/sigilo-postgres/pg_hba.conf
+    - -c
+    - fsync=on
+    - -c
+    - synchronous_commit=on
+  extraSecrets:
+    - name: sigilo-postgres-tls # tls.crt e tls.key
+      mountPath: /run/sigilo-postgres-tls
+  extraConfigs:
+    - name: sigilo-postgres-config
+      mountPath: /etc/sigilo-postgres
+  storage:
+    requestedSize: 10Gi
+    className: "" # vazio usa a StorageClass padrão
+    persistentVolumeClaimName: "" # vazio cria um PVC
+    persistentVolumeClaimRetentionPolicy:
+      whenDeleted: Retain
+      whenScaled: Retain
 
 # Limites maxmemory, em MiB. Os recursos dos pods são definidos no template.
 valkey:

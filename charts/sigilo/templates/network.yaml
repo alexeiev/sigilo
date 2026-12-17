@@ -70,6 +70,12 @@ spec:
             matchLabels: {{- include "sigilo.selector" (dict "root" $root "name" $destination) | nindent 14 }}
       ports: [{protocol: TCP, port: {{ $port }}}]
     {{- end }}
+    {{- if $root.Values.postgres.enabled }}
+    - to:
+        - podSelector:
+            matchLabels: {{- include "sigilo.postgresSelector" $root | nindent 14 }}
+      ports: [{protocol: TCP, port: 5432}]
+    {{- else }}
     - to:
         - namespaceSelector:
             matchLabels:
@@ -77,6 +83,7 @@ spec:
           podSelector:
             matchLabels: {{- toYaml $root.Values.postgresql.podLabels | nindent 14 }}
       ports: [{protocol: TCP, port: {{ $root.Values.postgresql.port }}}]
+    {{- end }}
     - to:
         - namespaceSelector:
             matchLabels:

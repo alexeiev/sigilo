@@ -1,6 +1,6 @@
 # Instalar o Sigilo no Kubernetes e OpenShift
 
-O chart **0.2.1** usa as imagens Linux AMD64 da [release v1.0.0](https://github.com/alexeiev/sigilo/releases/tag/v1.0.0). Use o [manual do chart](../../charts/sigilo/README.md) para instalar em kind, OpenShift ou Kubernetes. Este guia complementa o manual com verificações da infraestrutura e das imagens.
+O chart **0.3.0** usa as imagens Linux AMD64 da [release v1.0.0](https://github.com/alexeiev/sigilo/releases/tag/v1.0.0). Use o [manual do chart](../../charts/sigilo/README.md) para instalar em kind, OpenShift ou Kubernetes. Este guia complementa o manual com verificações da infraestrutura e das imagens.
 
 ## Conferir as imagens
 
@@ -11,7 +11,7 @@ Os [valores padrão](../../charts/sigilo/values.yaml) já fixam as referências 
 | Gateway e núcleo | `docker.io/ceievfa/sigilo@sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60` |
 | Envelopes e sessões | `docker.io/ceievfa/sigilo-valkey@sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2` |
 
-Na raiz do projeto, use Bash, Helm e Cosign 3. Confira a versão do chart e verifique as duas referências renderizadas contra a identidade da release. Esta etapa é local e consulta os registros de imagens e assinaturas.
+Na raiz do projeto, use Bash, Helm e Cosign 3. A verificação abaixo usa o perfil padrão com PostgreSQL externo. Confira a versão do chart e verifique as duas referências renderizadas contra a identidade da release. Esta etapa é local e consulta os registros de imagens e assinaturas.
 
 ```bash
 (
@@ -36,7 +36,7 @@ Compare o resultado com a tabela e as [notas da versão](DOCKER-HUB.md#verificar
 ## Preparar o ambiente
 
 - Use um namespace dedicado. A política de negação padrão abrange todo o namespace. Os pods exigem nós Linux AMD64 e acesso às imagens do Docker Hub. Confira se o CNI aplica NetworkPolicies de entrada e saída, com DNS e seletor de primário válidos. No Kubernetes, use Pod Security Restricted e valide `security.fsGroup` para ler os Secrets. No OpenShift, valide SCC `restricted-v2` com UID e grupo atribuídos pela plataforma.
-- Provisione o primário externo de PostgreSQL, execute as [migrações](../../backend/migrations) com uma conta dedicada e configure [permissões separadas](../../backend/db) para os serviços. Uma autoridade externa deve manter a geração ativa em `lease.json` no ConfigMap `sigilo-active-lease`.
+- Provisione o primário externo ou habilite `postgres.enabled` conforme o manual do chart. Execute as [migrações](../../backend/migrations) com uma conta dedicada e configure [permissões separadas](../../backend/db) para os serviços. Uma autoridade externa deve manter a geração ativa em `lease.json` no ConfigMap `sigilo-active-lease`.
 - Configure OAuth nativo do OpenShift ou Keycloak OIDC com mapeamentos explícitos. IBM IAM exige validação específica. Mantenha `development.identityAdministration.enabled=false`.
 - Confira os seletores de DNS, roteador e PostgreSQL, incluindo o ingresso no namespace de dados. Autorize em `network.identityEgressCIDRs` apenas os destinos aprovados do provedor em HTTPS. A lista vazia bloqueia essa saída.
 - A Route padrão usa passthrough. O certificado do Gateway deve cobrir o DNS público e o do núcleo deve cobrir `sigilo-core.sigilo.svc` para a release e o namespace abaixo. O certificado cliente do Gateway deve incluir a URI `spiffe://sigilo.test/gateway`. Valide TLS em todas as conexões.

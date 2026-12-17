@@ -1,0 +1,51 @@
+{{- if .Values.postgres.enabled }}
+{{- $pg := .Values.postgres }}
+{{- $name := include "sigilo.postgresName" . }}
+{{- if or $pg.useDeployment (and (not $pg.storage.requestedSize) (not $pg.storage.persistentVolumeClaimName)) }}
+  {{- fail "Bundled PostgreSQL requires a StatefulSet and persistent storage" }}
+{{- end }}
+{{- if ne ($pg.service.type | default "ClusterIP") "ClusterIP" }}
+  {{- fail "Bundled PostgreSQL requires an internal ClusterIP Service" }}
+{{- end }}
+{{- if or (ne $pg.serviceAccount.name "sigilo-postgres") $pg.serviceAccount.create }}
+  {{- fail "Bundled PostgreSQL uses the sigilo-postgres ServiceAccount managed by the parent chart" }}
+{{- end }}
+{{- if eq .Values.global.platform "openshift" }}
+  {{- if or $pg.podSecurityContext.fsGroup $pg.podSecurityContext.supplementalGroups $pg.securityContext.runAsUser $pg.securityContext.runAsGroup }}
+    {{- fail "OpenShift: set postgres.podSecurityContext.fsGroup, postgres.securityContext.runAsUser and postgres.securityContext.runAsGroup to null to use the SCC-assigned UID and group" }}
+  {{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sigilo-postgres
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sigilo-postgres-config
+data:
+  pg_hba.conf: |
+    local   all all                  scram-sha-256
+    hostssl all all 0.0.0.0/0        scram-sha-256
+    hostssl all all ::/0             scram-sha-256
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-sigilo-ingress
+spec:
+  podSelector:
+    matchLabels: {{- include "sigilo.postgresSelector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "gateway") | nindent 14 }}
+        - podSelector:
+            matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "core") | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: 5432}
+{{- end }}

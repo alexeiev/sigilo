@@ -31,6 +31,8 @@ render --set "$openshift,application.pdb.enabled=false" > "$tmp/sno.yaml"
 render --set "$openshift,global.host=custom,exposure.route.termination=reencrypt,exposure.route.destinationCA=test-ca" > "$tmp/reencrypt.yaml"
 render --set global.platform=openshift,global.host=full.example.net > "$tmp/full.yaml"
 render > "$tmp/kubernetes.yaml"
+render --set postgres.enabled=true > "$tmp/postgres.yaml"
+render --set "$openshift,postgres.enabled=true,postgres.podSecurityContext.fsGroup=null,postgres.securityContext.runAsUser=null,postgres.securityContext.runAsGroup=null" > "$tmp/postgres-ocp.yaml"
 edge=global.host=external.example.org,network.ingress.namespace=controllers
 render --set "$edge,exposure.ingress.className=haproxy" > "$tmp/ingress.yaml"
 render --set "$edge,exposure.ingress.className=traefik,exposure.ingress.controller=traefik,exposure.ingress.tlsSecretName=edge-tls,exposure.ingress.serversTransport=validated@file" > "$tmp/traefik.yaml"
@@ -74,9 +76,36 @@ const standard = readResources('all.yaml');
 const kube = readResources('kubernetes.yaml');
 const chart = parseAllDocuments(readFileSync('../charts/sigilo/Chart.yaml', 'utf8'))[0].toJS();
 const listedImages = parseAllDocuments(chart.annotations['artifacthub.io/images'])[0].toJS().map(i => i.image);
-assert.deepEqual(listedImages.sort(), [...new Set(kube.filter(r => ['Deployment', 'StatefulSet'].includes(r.kind))
-  .map(r => r.spec.template.spec.containers[0].image))].sort());
 const resource = (docs, kind, name = 'sigilo-gateway') => docs.find(r => r.kind === kind && r.metadata.name === name);
+const bundled = readResources('postgres.yaml');
+const bundledOpenShift = readResources('postgres-ocp.yaml');
+const databaseName = 'sigilo-postgres';
+const database = resource(bundled, 'StatefulSet', databaseName);
+assert.equal(resource(kube, 'StatefulSet', databaseName), undefined);
+assert.equal(resource(kube, 'NetworkPolicy', databaseName+'-sigilo-ingress'), undefined);
+assert.deepEqual(listedImages.sort(), [...new Set(bundled.filter(r => ['Deployment', 'StatefulSet'].includes(r.kind))
+  .map(r => r.spec.template.spec.containers[0].image))].sort());
+assert.equal(resource(bundled, 'Service', databaseName).spec.type, 'ClusterIP');
+assert.equal(resource(bundled, 'ServiceAccount', databaseName).automountServiceAccountToken, false);
+assert.equal(database.spec.replicas, 1);
+assert.deepEqual(database.spec.volumeClaimTemplates[0].spec.resources.requests, {storage: '10Gi'});
+assert.deepEqual(database.spec.persistentVolumeClaimRetentionPolicy, {whenDeleted:'Retain', whenScaled:'Retain'});
+const databaseIngress = resource(bundled, 'NetworkPolicy', databaseName+'-sigilo-ingress').spec;
+assert.deepEqual(databaseIngress.podSelector.matchLabels, database.spec.selector.matchLabels);
+assert.deepEqual(databaseIngress.ingress[0].from.map(rule => rule.podSelector.matchLabels['app.kubernetes.io/component']).sort(), ['core','gateway']);
+for (const name of ['sigilo-core-egress','sigilo-gateway-egress']) {
+  const egress = resource(bundled, 'NetworkPolicy', name).spec.egress;
+  const external = resource(kube, 'NetworkPolicy', name).spec.egress;
+  assert.ok(egress.some(rule => rule.to[0].podSelector?.matchLabels['app.kubernetes.io/name'] === 'postgres'));
+  assert.ok(external.some(rule => rule.to[0].namespaceSelector?.matchLabels['kubernetes.io/metadata.name'] === 'sigilo-data'));
+}
+const ocpDatabase = resource(bundledOpenShift, 'StatefulSet', databaseName).spec.template.spec;
+assert.equal(ocpDatabase.securityContext.fsGroup, undefined);
+for (const container of [...ocpDatabase.containers, ...ocpDatabase.initContainers]) {
+  assert.equal(container.securityContext.runAsUser, undefined);
+  assert.equal(container.securityContext.runAsGroup, undefined);
+  assert.equal(container.securityContext.allowPrivilegeEscalation, false);
+}
 const origin = docs => resource(docs, 'Deployment').spec.template.spec.containers[0].env.find(v => v.name === 'SIGILO_PUBLIC_ORIGIN').value;
 assert.equal(origin(standard), 'https://sigilo.example.invalid');
 assert.equal(origin(readResources('full.yaml')), 'https://full.example.net');
@@ -309,3 +338,50 @@ probe blocked intruder "$payload_ip" 6379
 probe blocked gateway "$payload_ip" 6379
 probe blocked core "$sessions_ip" 6379
 printf 'G4: em kind, políticas aplicadas permitiram pares autorizados e bloquearam tráfego cruzado e intruso.\n'
+
+# Exercise the packaged dependency with real TLS and a database on a retained PVC.
+kube create namespace sigilo-postgres-test
+kube label namespace sigilo-postgres-test pod-security.kubernetes.io/enforce=restricted
+database_host=sigilo-postgres.sigilo-postgres-test.svc
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+  -subj '/CN=Sigilo platform test CA' -keyout "$tmp/pg-ca.key" -out "$tmp/pg-ca.crt" >/dev/null 2>&1
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  -subj "/CN=$database_host" -keyout "$tmp/pg.key" -out "$tmp/pg.csr" >/dev/null 2>&1
+printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' "$database_host" > "$tmp/pg.ext"
+openssl x509 -req -in "$tmp/pg.csr" -CA "$tmp/pg-ca.crt" -CAkey "$tmp/pg-ca.key" -CAcreateserial \
+  -days 1 -extfile "$tmp/pg.ext" -out "$tmp/pg.crt" >/dev/null 2>&1
+openssl rand -hex 32 | tr -d '\n' > "$tmp/pg-password"
+kube -n sigilo-postgres-test create secret generic sigilo-postgres-auth \
+  --from-file=POSTGRES_PASSWORD="$tmp/pg-password"
+kube -n sigilo-postgres-test create secret generic sigilo-postgres-tls \
+  --from-file=tls.key="$tmp/pg.key" --from-file=tls.crt="$tmp/pg.crt" --from-file=ca.crt="$tmp/pg-ca.crt"
+helm install sigilo "${package[0]}" --kubeconfig "$tmp/kubeconfig" --namespace sigilo-postgres-test \
+  --set postgres.enabled=true
+db_kube() { kube -n sigilo-postgres-test "$@"; }
+wait_database() {
+  if ! db_kube rollout status statefulset/sigilo-postgres --timeout=120s; then
+    db_kube describe pod sigilo-postgres-0
+    db_kube logs sigilo-postgres-0 -c postgres
+    return 1
+  fi
+}
+# The test connects to the local TCP socket while verifying the Service DNS in the TLS certificate.
+query_database() {
+  db_kube exec sigilo-postgres-0 -c postgres -- sh -ec '
+    export PGPASSWORD="$POSTGRES_PASSWORD"
+    psql "$1" -v ON_ERROR_STOP=1 -Atc "$2"
+  ' sh "host=$database_host hostaddr=127.0.0.1 dbname=sigilo user=postgres connect_timeout=5 sslmode=$1 sslrootcert=/run/sigilo-postgres-tls/ca.crt" "$2"
+}
+wait_database
+test "$(query_database verify-full 'SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()')" = t
+if query_database disable 'SELECT 1' >"$tmp/postgres-plaintext.log" 2>&1; then
+  printf 'Bundled PostgreSQL accepted plaintext TCP\n' >&2
+  exit 1
+fi
+query_database verify-full 'CREATE TABLE chart_test (id integer PRIMARY KEY); INSERT INTO chart_test VALUES (1);'
+db_kube delete pod sigilo-postgres-0 --wait
+wait_database
+test "$(query_database verify-full 'SELECT count(*) FROM chart_test')" = 1
+helm uninstall sigilo --kubeconfig "$tmp/kubeconfig" --namespace sigilo-postgres-test
+db_kube get pvc postgres-data-sigilo-postgres-0
+printf 'PostgreSQL integrado: TLS validado, TCP sem TLS recusado e dados preservados após troca do pod.\n'

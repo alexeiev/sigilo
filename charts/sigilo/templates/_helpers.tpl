@@ -58,3 +58,12 @@ capabilities:
 {{- end -}}
 {{- $host -}}
 {{- end -}}
+
+{{- define "sigilo.postgresName" -}}
+{{- required "set postgres.fullnameOverride for the bundled database Service" .Values.postgres.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "sigilo.postgresSelector" -}}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/name: {{ default "postgres" .Values.postgres.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- end -}}

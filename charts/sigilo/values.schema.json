@@ -116,6 +116,27 @@
       },
       "required": ["namespace", "podLabels", "port"]
     },
+    "postgres": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "fullnameOverride": {"$ref": "#/definitions/name"},
+        "settings": {
+          "type": "object",
+          "properties": {"existingSecret": {"$ref": "#/definitions/name"}},
+          "required": ["existingSecret"]
+        },
+        "storage": {
+          "type": "object",
+          "properties": {
+            "requestedSize": {"type": ["string", "null"]},
+            "className": {"$ref": "#/definitions/optionalName"},
+            "persistentVolumeClaimName": {"$ref": "#/definitions/optionalName"}
+          }
+        }
+      },
+      "required": ["enabled"]
+    },
     "valkey": {
       "type": "object",
       "additionalProperties": false,
@@ -210,5 +231,5 @@
       "required": ["identityAdministration"]
     }
   },
-  "required": ["global", "images", "application", "exposure", "postgresql", "valkey", "network", "security", "observability", "development"]
+  "required": ["global", "images", "application", "exposure", "postgresql", "postgres", "valkey", "network", "security", "observability", "development"]
 }
