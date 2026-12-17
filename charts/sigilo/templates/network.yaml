@@ -53,7 +53,9 @@ spec:
           {{- end }}
       ports: [{protocol: TCP, port: 8443}]
 {{- end }}
-{{- range $name, $destinations := dict "gateway" (dict "core" 9443 "sessions" 6379) "core" (dict "payload" 6379) }}
+{{- $outbound := dict "gateway" (dict "core" 9443 "sessions" 6379) "core" (dict "payload" 6379) }}
+{{- if .Values.postgres.enabled }}{{- $_ := set $outbound "db-init" (dict) }}{{- end }}
+{{- range $name, $destinations := $outbound }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

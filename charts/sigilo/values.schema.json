@@ -137,6 +137,16 @@
       },
       "required": ["enabled"]
     },
+    "bootstrap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gatewayTLSSecret": {"$ref": "#/definitions/optionalName"},
+        "adminKey": {"type": "string"},
+        "approvedPrimaryStartedAt": {"type": "string"}
+      },
+      "required": ["gatewayTLSSecret"]
+    },
     "valkey": {
       "type": "object",
       "additionalProperties": false,

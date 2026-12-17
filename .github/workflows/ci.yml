@@ -333,7 +333,7 @@ jobs:
           test -f "$file"
           app=$(helm show chart "$file" | awk '/^appVersion:/ {gsub(/"/,"",$2);print $2}')
           [[ "$app" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          helm template sigilo "$file" | awk '$1=="image:" {gsub(/"/,"",$2);print $2}' | sort -u > images.txt
+          helm template sigilo "$file" --set postgres.enabled=false | awk '$1=="image:" {gsub(/"/,"",$2);print $2}' | sort -u > images.txt
           test "$(wc -l < images.txt)" -eq 2
           while read -r image; do
             [[ "$image" =~ ^docker\.io/ceievfa/sigilo(-valkey)?@sha256:[0-9a-f]{64}$ ]]

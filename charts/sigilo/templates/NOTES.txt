@@ -5,3 +5,15 @@ kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .R
 {{ if eq (include "sigilo.exposure" .) "route" }}
 oc -n {{ .Release.Namespace }} get route {{ .Release.Name }}-gateway
 {{ end }}
+
+{{- if .Values.postgres.enabled }}
+
+Abra https://{{ include "sigilo.host" . }} e configure o administrador local.
+A chave de ativação está no Secret {{ .Values.development.identityAdministration.bootstrapSecret }},
+chave "key", no namespace {{ .Release.Namespace }}. Consulte o README para aceder a ela.
+{{- if not .Values.bootstrap.gatewayTLSSecret }}
+
+Para TLS de borda gerado pelo chart, a CA está no Secret {{ .Values.security.secrets.gateway }},
+chave "core-ca.crt". Confie nessa CA no navegador de teste ou forneça bootstrap.gatewayTLSSecret.
+{{- end }}
+{{- end }}

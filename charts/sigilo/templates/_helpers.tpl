@@ -67,3 +67,27 @@ capabilities:
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/name: {{ default "postgres" .Values.postgres.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end -}}
+
+{{- define "sigilo.postgresHost" -}}
+{{- printf "%s.%s.svc" (include "sigilo.postgresName" .) .Release.Namespace -}}
+{{- end -}}
+
+{{- define "sigilo.postgresImage" -}}
+{{- printf "%s/%s:%s" .Values.postgres.image.registry .Values.postgres.image.repository .Values.postgres.image.tag -}}
+{{- end -}}
+
+{{- define "sigilo.postgresCA" -}}
+{{- if eq .Values.global.platform "openshift" -}}
+configMap:
+  name: {{ .Release.Name }}-postgres-ca
+  items: [{key: service-ca.crt, path: ca.crt}]
+{{- else -}}
+secret:
+  secretName: {{ (first .Values.postgres.extraSecrets).name }}
+  items: [{key: ca.crt, path: ca.crt}]
+{{- end -}}
+{{- end -}}
+
+{{- define "sigilo.dbDSN" -}}
+{{- printf "host=%s port=5432 dbname=sigilo user=%s password=%s sslmode=verify-full sslrootcert=/run/sigilo-postgres-ca/ca.crt connect_timeout=3" (include "sigilo.postgresHost" .root) .user .password -}}
+{{- end -}}

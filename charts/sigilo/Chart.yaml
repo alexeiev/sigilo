@@ -24,7 +24,7 @@ annotations:
   artifacthub.io/category: security
   artifacthub.io/changes: |
     - kind: added
-      description: PostgreSQL opcional com TLS e armazenamento persistente
+      description: Instalação num comando com PostgreSQL interno por padrão e opção de banco externo
   artifacthub.io/images: |
     - name: sigilo
       image: docker.io/ceievfa/sigilo@sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60

@@ -6,74 +6,50 @@ O chart **0.3.0** instala a aplicação **1.0.0** em nós **Linux AMD64**. Inclu
 
 Escolha [kind para testes](#kind-para-testes), [OpenShift](#openshift) ou [Kubernetes](#kubernetes). Os exemplos usam a release e o namespace `sigilo`. Para testar a proposta 0.3.0 a partir deste checkout, substitua `oci://ghcr.io/alexeiev/charts/sigilo --version 0.3.0` nos comandos por `./charts/sigilo` e execute-os na raiz do repositório. Guarde o YAML da plataforma com o nome indicado e acrescente apenas os ajustes do seu ambiente. Consulte os [valores do chart](#valores-do-chart) para escolher esses ajustes.
 
-## Dependências da instalação
+## Instalar com o PostgreSQL integrado
 
-Use Helm, `kubectl` ou `oc`, nós com acesso ao Docker Hub e um CNI que aplique NetworkPolicies. Reserve um namespace para a aplicação. O chart aplica uma política de negação padrão a todos os pods desse namespace.
+Use Helm, `kubectl` ou `oc`, nós Linux AMD64 com acesso ao Docker Hub, um CNI com NetworkPolicies e uma StorageClass. Reserve um namespace para o Sigilo. O chart aplica uma política de negação padrão a todos os pods desse namespace.
 
-### Escolher o PostgreSQL
+O padrão, `postgres.enabled: true`, instala o [chart groundhog2k/postgres 1.6.10](https://artifacthub.io/packages/helm/groundhog2k/postgres/1.6.10) na mesma release e no mesmo namespace. O PostgreSQL 19.0 usa um Service interno e um PVC de 10 GiB. Uma instalação nova prepara as credenciais, o esquema, a política inicial e os certificados do Gateway, do núcleo e dos dois Valkeys. O OpenShift fornece o certificado do PostgreSQL pela CA de serviços. Em Kubernetes e kind o chart emite o certificado para o DNS interno do PostgreSQL. Os clientes validam a CA e o nome do servidor.
 
-#### PostgreSQL instalado pelo chart
+Use um único comando Helm da plataforma com `--wait --wait-for-jobs`. O Job de preparação aguarda o banco e aplica a configuração antes de o Sigilo ficar pronto. O Helm consulta o Secret de bootstrap no cluster para preservar credenciais e dados nos upgrades. Use Helm ligado ao cluster para instalar este perfil. A renderização offline serve para inspeção e gera material temporário a cada execução. Use `bootstrap.gatewayTLSSecret` se a URL pública já tiver um certificado confiável. Por padrão, o Gateway usa a CA interna do chart.
 
-Ative a dependência [groundhog2k/postgres 1.6.10](https://artifacthub.io/packages/helm/groundhog2k/postgres/1.6.10). Ela cria uma instância PostgreSQL 19.0 com o banco `sigilo`, um Service interno e um PVC de 10 GiB. Os metadados do Sigilo ficam nesse volume. Ajuste a classe e o tamanho do armazenamento no seu YAML de plataforma.
+### Primeiro acesso
 
-```yaml
-postgres:
-  enabled: true
-  storage:
-    requestedSize: 10Gi
-    className: "" # usa a StorageClass padrão
-```
-
-Em OpenShift, acrescente estes campos à secção `postgres` do mesmo YAML. A SCC atribui o UID e o grupo. Em Kubernetes ou kind, os defaults usam UID e GID 999.
-
-```yaml
-postgres:
-  podSecurityContext:
-    fsGroup: null
-  securityContext:
-    runAsUser: null
-    runAsGroup: null
-```
-
-Prepare estes dois Secrets no namespace da release. Use um certificado assinado por uma CA com o SAN `sigilo-postgres.sigilo.svc` e inclua essa CA nos Secrets do Gateway e do núcleo. Se mudar o namespace ou `postgres.fullnameOverride`, use o nome do novo Service no SAN e nos DSNs.
+Abra a URL do Sigilo e escolha **Administrador local** para definir a senha. Se tiver incluído um token aleatório em `bootstrap.adminKey` no momento da instalação, use esse token. O padrão gera o token automaticamente. Neste caso, consulte-o com um utilizador autorizado a ler o Secret:
 
 ```bash
-kubectl -n sigilo create secret generic sigilo-postgres-auth \
-  --from-file=POSTGRES_PASSWORD=./sigilo-tls/postgres/admin-password
-kubectl -n sigilo create secret tls sigilo-postgres-tls \
-  --cert=./sigilo-tls/postgres/tls.crt --key=./sigilo-tls/postgres/tls.key
+kubectl -n sigilo get secret sigilo-dev-admin-bootstrap -o jsonpath='{.data.key}' | base64 -d
 ```
 
-Execute o comando Helm da plataforma uma primeira vez sem `--wait` para criar o PostgreSQL. Os pods do Sigilo dependem do esquema e da lease para ficar prontos. Aguarde pelo banco no mesmo contexto Kubernetes usado pelo Helm.
+Depois da ativação, o administrador pode configurar os provedores de autenticação pela interface. O token de ativação é só para criar a conta inicial. Guarde-o no seu gestor de segredos e mantenha-o fora do Git.
+
+Se for usar a CA interna do Gateway num navegador de teste, extraia o certificado da CA e adicione-o aos certificados confiáveis desse navegador:
 
 ```bash
-kubectl -n sigilo rollout status statefulset/sigilo-postgres --timeout=5m
+kubectl -n sigilo get secret sigilo-gateway-files -o jsonpath='{.data.core-ca\.crt}' | base64 -d > sigilo-ca.crt
 ```
 
-Prepare o esquema, os acessos e a lease conforme a secção [Inicializar o Sigilo](#inicializar-o-sigilo). Depois, repita o comando Helm com `--wait`.
+### Continuidade do banco integrado
 
-#### PostgreSQL já existente
+A autorização de funcionamento é renovada por componentes do chart a cada cinco minutos enquanto a geração e a hora de arranque do primário correspondem ao estado aprovado. Durante a renovação, o Gateway e o núcleo reiniciam os respetivos processos dentro dos pods para ler a nova lease. Uma ligação ao primário indisponível ou uma alteração da hora de arranque fecha o acesso. Após recuperação ou substituição do pod PostgreSQL, valide os dados e o estado de auditoria antes de passar a hora exata obtida com `SELECT pg_postmaster_start_time()` em `bootstrap.approvedPrimaryStartedAt` num novo upgrade. Retire o valor da configuração depois da aprovação.
 
-Mantenha `postgres.enabled: false`, o padrão. Use um primário único com `fsync=on` e sem standbys síncronos configurados. Use no DSN o DNS de um Service Kubernetes que aponte apenas para o primário, como `postgres-primary.sigilo-data.svc`. Ajuste `postgresql.*` para permitir a saída dos pods do Sigilo e configure a entrada no namespace do banco. Prepare o banco e a lease antes de executar a instalação com `--wait`.
+O PVC e o Secret `00-<release>-bootstrap-material` são retidos quando a release é removida. Preserve ambos para reinstalar a mesma release com o mesmo banco. Mantenha backups e proteja os Secrets do namespace e as revisões do Helm, que contêm material sensível. Planeie a renovação de certificados internos gerados antes do vencimento. No OpenShift, confirme que o PostgreSQL carregou o certificado emitido após uma rotação da CA de serviços.
 
-#### Inicializar o Sigilo
+### Usar um PostgreSQL externo
 
-| Passo | Como configurar |
+Defina `postgres.enabled: false`. O chart usa os Secrets e a lease da instalação externa e mantém a política de rede configurável em `postgresql.*`. Use um primário único com `fsync=on`, sem standbys síncronos configurados e com verificação TLS por `sslmode=verify-full`. Configure um Service que aponte apenas ao primário, como `postgres-primary.sigilo-data.svc`, e autorize o Gateway e o núcleo nas políticas de rede dos dois namespaces. Prepare os itens abaixo antes de executar o comando Helm da plataforma.
+
+| Item | Como configurar |
 | --- | --- |
-| Esquema e contas | Execute `/opt/sigilo/bin/migrate` da imagem do Sigilo num processo separado, com `SIGILO_MIGRATION_DSN_FILE` a apontar para o DSN do proprietário do banco. Aplique os [grants do Gateway e do núcleo](https://github.com/alexeiev/sigilo/tree/v1.0.0/backend/db) a duas contas distintas. Os DSNs de execução usam essas contas com `sslmode=verify-full` e o caminho para a CA no Secret respectivo. Reserve a conta administrativa do PostgreSQL para a preparação do banco. |
-| Política e acessos | Inicialize a geração e a política ativa em `control.system_state`, `control.policy_versions` e `control.policy_current`. Cadastre os utilizadores autorizados pelo identificador do provedor, emissor e subject. Atribua as capacidades necessárias, como `create` para criar e `recipient` para revelar links autenticados. |
+| Esquema e contas | Execute `/opt/sigilo/bin/migrate` da imagem do Sigilo com `SIGILO_MIGRATION_DSN_FILE` a apontar para o DSN do proprietário do banco. Aplique os [grants do Gateway e do núcleo](https://github.com/alexeiev/sigilo/tree/v1.0.0/backend/db) a duas contas distintas. Os DSNs de execução usam essas contas com `sslmode=verify-full` e a CA montada nos Secrets. |
+| Política e acessos | Inicialize a geração e a política ativa em `control.system_state`, `control.policy_versions` e `control.policy_current`. Cadastre os utilizadores autorizados pelo identificador do provedor, emissor e subject. Atribua as capacidades necessárias, como `create` e `recipient`. |
 | Provedor de identidade | Configure um cliente dedicado por provedor. Para Keycloak, use OIDC Authorization Code com PKCE S256 e registe o callback exato `https://<host>/auth/callback/<id>`. |
-| Lease operacional | Uma autoridade externa à aplicação emite `lease.json` no ConfigMap `sigilo-active-lease` no namespace da release. Use a `generation` do banco, `primary_started_at` igual ao início do primário e `not_after` futuro, com validade de até 15 minutos. Sincronize os relógios. Coordene a renovação com a substituição controlada dos pods do núcleo e do Gateway, pois a aplicação fecha o acesso quando a lease expira ou muda em disco. |
+| Lease operacional | Uma autoridade externa emite `lease.json` no ConfigMap `sigilo-active-lease`. Use a `generation` do banco, `primary_started_at` igual ao início do primário e `not_after` futuro, com validade de até 15 minutos. Sincronize os relógios e coordene a renovação com a substituição controlada dos pods do núcleo e do Gateway. |
 
-O [ensaio local de referência](https://github.com/alexeiev/sigilo/blob/v1.0.0/tests/local/run-core.sh) mostra como inicializar geração e política num banco descartável. Na primeira instalação, carregue o ficheiro emitido pela autoridade de lease com `kubectl -n sigilo create configmap sigilo-active-lease --from-file=lease.json=./lease.json`.
+O [ensaio local de referência](https://github.com/alexeiev/sigilo/blob/v1.0.0/tests/local/run-core.sh) mostra como inicializar a geração e a política num banco descartável.
 
-Para preparar o banco integrado a partir da máquina do operador, encaminhe o Service para a porta local 15432. Use o nome DNS do certificado no parâmetro `host` e `hostaddr=127.0.0.1` com clientes libpq, como `psql`. Para o binário `migrate`, use um executor com acesso ao Service ou configure temporariamente a resolução local desse nome para `127.0.0.1`. No cluster, os DSNs de execução usam a porta 5432 do Service.
-
-```bash
-kubectl -n sigilo port-forward --address 127.0.0.1 svc/sigilo-postgres 15432:5432
-```
-
-### Secrets e certificados
+#### Secrets e certificados do modo externo
 
 Crie quatro Secrets distintos no namespace da release. O Helm referencia os nomes em `security.secrets.*` e monta os arquivos em `/run/sigilo`.
 
@@ -127,14 +103,13 @@ kubectl -n sigilo create secret generic sigilo-sessions-files --from-file=./sigi
 
 ## kind para testes
 
-Crie um cluster descartável numa máquina ou VM em que os nós do kind sejam Linux AMD64. Prepare as dependências com dados de teste. Para instalar o banco na mesma release, use a configuração de [PostgreSQL instalado pelo chart](#postgresql-instalado-pelo-chart). Use um provedor HTTPS acessível pelos pods e pelo navegador.
+Crie um cluster descartável numa máquina ou VM em que os nós do kind sejam Linux AMD64. Use dados de teste. O exemplo instala o PostgreSQL na mesma release e usa o administrador local para o primeiro acesso.
 
 ```bash
 kind create cluster --name sigilo-lab
-kubectl --context kind-sigilo-lab create namespace sigilo
 ```
 
-Para testar via túnel local, resolva `sigilo.test` para `127.0.0.1` na máquina do navegador, use um certificado para esse nome e registe `https://sigilo.test/auth/callback/keycloak` no provedor de teste. Guarde como `sigilo-kind.yaml`.
+Para testar via túnel local, resolva `sigilo.test` para `127.0.0.1` na máquina do navegador, use a CA gerada pelo chart no navegador de teste. Guarde como `sigilo-kind.yaml`.
 
 ```yaml
 global:
@@ -149,7 +124,7 @@ exposure:
 ```bash
 helm upgrade --install sigilo oci://ghcr.io/alexeiev/charts/sigilo \
   --version 0.3.0 --kube-context kind-sigilo-lab --namespace sigilo \
-  -f sigilo-kind.yaml --wait --timeout 10m
+  --create-namespace -f sigilo-kind.yaml --wait --wait-for-jobs --timeout 15m
 
 kubectl --context kind-sigilo-lab --namespace sigilo \
   port-forward --address 127.0.0.1 svc/sigilo-gateway 443:8443
@@ -159,14 +134,13 @@ Abra `https://sigilo.test` com a CA de teste confiável. O túnel usa a porta lo
 
 ## OpenShift
 
-Confirme o cluster e crie o projeto `sigilo` se ainda não existir.
+Selecione o contexto do cluster. O Helm pode criar o namespace `sigilo` quando executado por uma conta com essa permissão.
 
 ```bash
 oc whoami --show-server
-oc new-project sigilo
 ```
 
-Prepare as dependências e use uma SCC compatível com `restricted-v2`. Se instalar o banco na mesma release, inclua os ajustes de UID e grupo descritos na secção do PostgreSQL integrado. Guarde como `sigilo-openshift.yaml` e substitua o domínio pelo do cluster.
+Use uma SCC compatível com `restricted-v2`. Os valores `null` deixam a SCC atribuir o UID e o grupo ao banco. Guarde o exemplo como `sigilo-openshift.yaml` e substitua o domínio pelo do cluster.
 
 ```yaml
 global:
@@ -175,26 +149,32 @@ global:
   appsDomain: apps.example.org
 exposure:
   type: route
+postgres:
+  podSecurityContext:
+    fsGroup: null
+  securityContext:
+    runAsUser: null
+    runAsGroup: null
 ```
 
 A Route usa TLS passthrough e, neste exemplo, abre em `https://sigilo.apps.example.org`. Se deixar `appsDomain` vazio, uma instalação conectada pode ler `spec.appsDomain` ou `spec.domain` de `ingresses.config.openshift.io/cluster`. A descoberta exige permissão de leitura do recurso. Use o domínio explícito em GitOps ou informe o FQDN completo em `global.host`. Para Single Node OpenShift, acrescente `application.pdb.enabled: false`. [API Ingress do OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/config_apis/ingress-config-openshift-io-v1).
 
 ```bash
 helm upgrade --install sigilo oci://ghcr.io/alexeiev/charts/sigilo \
-  --version 0.3.0 --namespace sigilo -f sigilo-openshift.yaml --wait --timeout 10m
+  --version 0.3.0 --namespace sigilo --create-namespace -f sigilo-openshift.yaml \
+  --wait --wait-for-jobs --timeout 15m
 oc -n sigilo get route sigilo-gateway
 ```
 
 ## Kubernetes
 
-Confirme o contexto e crie um namespace dedicado se ainda não existir.
+Selecione o contexto Kubernetes e verifique se a conta pode criar o namespace.
 
 ```bash
 kubectl config current-context
-kubectl create namespace sigilo
 ```
 
-Provisione as dependências e use um controlador compatível. O exemplo usa HAProxy Technologies com TLS passthrough habilitado. Aponte o DNS do Sigilo para a entrada do controlador e use o mesmo nome no certificado do Gateway. Substitua a classe e o namespace pelos da sua instalação. Guarde como `sigilo-kubernetes.yaml`.
+Use um controlador de Ingress compatível para expor a aplicação. O exemplo usa HAProxy Technologies com TLS passthrough habilitado. Aponte o DNS do Sigilo para a entrada do controlador e use o mesmo nome no certificado do Gateway. Substitua a classe e o namespace pelos da sua instalação. Guarde como `sigilo-kubernetes.yaml`.
 
 ```yaml
 global:
@@ -212,7 +192,8 @@ network:
 
 ```bash
 helm upgrade --install sigilo oci://ghcr.io/alexeiev/charts/sigilo \
-  --version 0.3.0 --namespace sigilo -f sigilo-kubernetes.yaml --wait --timeout 10m
+  --version 0.3.0 --namespace sigilo --create-namespace -f sigilo-kubernetes.yaml \
+  --wait --wait-for-jobs --timeout 15m
 kubectl -n sigilo get ingress sigilo-gateway
 ```
 
@@ -227,7 +208,7 @@ helm status sigilo -n sigilo
 kubectl -n sigilo get deploy,statefulset,pods -l app.kubernetes.io/instance=sigilo
 ```
 
-Confirme a prontidão dos quatro componentes e abra a URL HTTPS do ambiente. Autentique-se, crie um segredo fictício e confirme que o mesmo link só pode ser revelado uma vez. Se os pods não ficarem prontos, comece pelos eventos do namespace e verifique Secrets, a validade da lease e a conectividade com o primário e o IdP.
+Confirme a prontidão do Gateway, núcleo, Valkeys e PostgreSQL integrado e abra a URL HTTPS do ambiente. Autentique-se, crie um segredo fictício e confirme que o mesmo link só pode ser revelado uma vez. Se a instalação integrada se atrasar, consulte os eventos do namespace e os logs do Job `sigilo-db-init-<revisão>`. Verifique se a StorageClass está disponível e se os pods conseguem chegar ao primário.
 
 ## Valores do chart
 
@@ -274,16 +255,19 @@ Os limites do Valkey configuram `maxmemory`. Os recursos do pod são fixos no ch
 
 | Chave | Padrão | Quando ajustar |
 | --- | --- | --- |
-| `postgres.enabled` | `false` | Ative para instalar o banco na mesma release. |
+| `postgres.enabled` | `true` | Use `false` para ligar ao PostgreSQL externo. |
 | `postgres.fullnameOverride` | `sigilo-postgres` | Nome do Service e do StatefulSet. Atualize os DSNs e o SAN do certificado ao alterar o nome. |
-| `postgres.settings.existingSecret` | `sigilo-postgres-auth` | Secret com a chave `POSTGRES_PASSWORD` para a conta administrativa do banco. |
-| `postgres.extraSecrets[0].name` | `sigilo-postgres-tls` | Secret TLS com `tls.crt` e `tls.key`. Preserve o ponto de montagem usado pelos argumentos do PostgreSQL. |
+| `postgres.settings.existingSecret` | `sigilo-postgres-auth` | Nome do Secret gerado com a senha do administrador do PostgreSQL. |
+| `postgres.extraSecrets[0].name` | `sigilo-postgres-tls` | Nome do Secret TLS gerado para o PostgreSQL. No OpenShift, sincronize-o com a anotação em `postgres.service.annotations`. |
 | `postgres.storage.requestedSize` | `10Gi` | Capacidade inicial do PVC. |
 | `postgres.storage.className` | `""` | Vazio usa a StorageClass padrão. |
 | `postgres.storage.persistentVolumeClaimName` | `""` | Opcionalmente, indique um PVC já provisionado no namespace da release. |
 | `postgres.podSecurityContext.fsGroup` | `999` | Em OpenShift, use `null` para deixar a SCC atribuir o grupo. |
 | `postgres.securityContext.runAsUser` e `runAsGroup` | `999` | UID e GID dos contêineres do PostgreSQL. Em OpenShift, use `null` em ambos. |
 | `postgres.resources` | `{}` | Pedidos e limites de CPU e memória do PostgreSQL. Dimensione conforme o número de ligações, a carga e o armazenamento. |
+| `bootstrap.gatewayTLSSecret` | `""` | Secret TLS opcional com o certificado confiável da origem pública. Vazio usa a CA interna do chart. |
+| `bootstrap.adminKey` | `""` | Token de ativação opcional, base64url canónico de 32 bytes aleatórios. Vazio gera um token. Defina apenas na primeira instalação e proteja o ficheiro de valores. |
+| `bootstrap.approvedPrimaryStartedAt` | `""` | Use apenas após conferir a recuperação. Recebe o valor exato de `pg_postmaster_start_time()` do primário recuperado. |
 
 O chart retém o PVC criado pelo StatefulSet após a remoção da release. O banco integrado usa uma instância. Mantenha backups dos metadados e use um primário externo se a política do ambiente exigir uma operação independente.
 
@@ -305,11 +289,11 @@ O chart retém o PVC criado pelo StatefulSet após a remoção da release. O ban
 | `security.secrets.core` | `sigilo-core-files` | Nome do Secret do núcleo. |
 | `security.secrets.payload` | `sigilo-payload-files` | Nome do Secret do Valkey de envelopes. |
 | `security.secrets.sessions` | `sigilo-sessions-files` | Nome do Secret do Valkey de sessões. |
-| `security.leaseConfigMap` | `sigilo-active-lease` | Nome do ConfigMap que fornece a chave `lease.json`. |
+| `security.leaseConfigMap` | `sigilo-active-lease` | Nome do ConfigMap com a chave `lease.json` no modo externo. |
 | `observability.enabled` | `false` | Cria regras de disponibilidade com `PrometheusRule`. Requer a CRD, um Prometheus que selecione as regras e métricas do kube-state-metrics. |
-| `development.identityAdministration.enabled` | `false` | Apenas para laboratório. Habilita o bootstrap do Admin local e a gestão de provedores pela interface. Usa `auth-dev.json` no Secret do Gateway e requer os dois Secrets abaixo. |
-| `development.identityAdministration.bootstrapSecret` | `sigilo-dev-admin-bootstrap` | Secret com a chave `key` para autorizar o bootstrap do Admin local. |
-| `development.identityAdministration.providerSecret` | `sigilo-dev-provider-encryption` | Secret com a chave `key` usada pelo Gateway para cifrar credenciais dos provedores geridos no laboratório. |
+| `development.identityAdministration.enabled` | `false` | O modo integrado já habilita o administrador local e a gestão de provedores. No modo externo, esta opção permite o mesmo fluxo com `auth-dev.json` e os dois Secrets abaixo. |
+| `development.identityAdministration.bootstrapSecret` | `sigilo-dev-admin-bootstrap` | Secret com a chave `key` para ativar o administrador local. Gerado no modo integrado. |
+| `development.identityAdministration.providerSecret` | `sigilo-dev-provider-encryption` | Secret com a chave `key` usada pelo Gateway para cifrar credenciais dos provedores. Gerado no modo integrado. |
 
 ## Verificar a assinatura do pacote
 

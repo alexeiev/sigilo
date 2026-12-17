@@ -1,0 +1,115 @@
+{{- if .Values.postgres.enabled }}
+{{- $app := printf "%s@%s" .Values.images.app.repository .Values.images.app.digest }}
+{{- $postgres := include "sigilo.postgresImage" . }}
+{{- $revision := printf "%s-db-init-%d" .Release.Name .Release.Revision }}
+{{- $claim := default (printf "%s-%s-0" .Values.postgres.storage.volumeName (include "sigilo.postgresName" .)) .Values.postgres.storage.persistentVolumeClaimName }}
+{{- $existingClaim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $claim }}
+{{- $allowInitialize := and .Release.IsInstall (or (ne .Values.postgres.storage.persistentVolumeClaimName "") (not $existingClaim)) }}
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-bootstrap
+data:
+{{- range $path, $contents := .Files.Glob "files/*" }}
+  {{ base $path }}: |
+    {{- $contents | toString | nindent 4 }}
+{{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-db-init
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $revision }}
+spec:
+  activeDeadlineSeconds: 480
+  backoffLimit: 2
+  template:
+    metadata:
+      labels: {{- include "sigilo.selector" (dict "root" . "name" "db-init") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      nodeSelector: {kubernetes.io/os: linux, kubernetes.io/arch: amd64}
+      serviceAccountName: {{ .Release.Name }}-db-init
+      automountServiceAccountToken: false
+      securityContext: {{- include "sigilo.podSecurity" . | nindent 8 }}
+      initContainers:
+        - name: provision
+          image: {{ $postgres | quote }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              until psql -XAtqc 'SELECT 1' >/dev/null 2>&1; do sleep 2; done
+              exec psql -X -f /run/sigilo-bootstrap/provision.sql
+          securityContext:
+            {{- include "sigilo.containerSecurity" . | nindent 12 }}
+            {{- if eq .Values.global.platform "kubernetes" }}
+            runAsUser: 1001
+            {{- end }}
+          env:
+            - {name: PGHOST, value: {{ include "sigilo.postgresHost" . | quote }}}
+            - {name: PGDATABASE, value: sigilo}
+            - {name: PGUSER, value: postgres}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /run/sigilo-postgres-ca/ca.crt}
+            - {name: PGCONNECT_TIMEOUT, value: "3"}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.postgres.settings.existingSecret }}, key: POSTGRES_PASSWORD}
+            {{- range $variable, $key := dict "SCHEMA_PASSWORD" "schema" "GATEWAY_PASSWORD" "gateway" "CORE_PASSWORD" "core" "LEASE_PASSWORD" "lease" }}
+            - name: {{ $variable }}
+              valueFrom:
+                secretKeyRef: {name: {{ $.Release.Name }}-db-bootstrap, key: {{ $key }}}
+            {{- end }}
+          volumeMounts:
+            - {name: bootstrap, mountPath: /run/sigilo-bootstrap, readOnly: true}
+            - {name: postgres-ca, mountPath: /run/sigilo-postgres-ca, readOnly: true}
+        - name: migrate
+          image: {{ $app | quote }}
+          command: ["/opt/sigilo/bin/migrate"]
+          securityContext: {{- include "sigilo.containerSecurity" . | nindent 12 }}
+          env:
+            - {name: SIGILO_MIGRATION_DSN_FILE, value: /run/sigilo-db/migration.dsn}
+          volumeMounts:
+            - {name: database, mountPath: /run/sigilo-db, readOnly: true}
+            - {name: postgres-ca, mountPath: /run/sigilo-postgres-ca, readOnly: true}
+      containers:
+        - name: initialize
+          image: {{ $postgres | quote }}
+          command:
+            - /bin/sh
+            - -ec
+            - exec psql -X "$(cat /run/sigilo-db/migration.dsn)" -f /run/sigilo-bootstrap/initialize.sql
+          securityContext:
+            {{- include "sigilo.containerSecurity" . | nindent 12 }}
+            {{- if eq .Values.global.platform "kubernetes" }}
+            runAsUser: 1001
+            {{- end }}
+          env:
+            - {name: ALLOW_INITIALIZE, value: {{ $allowInitialize | ternary "true" "false" | quote }}}
+            - {name: APPROVED_PRIMARY, value: {{ .Values.bootstrap.approvedPrimaryStartedAt | quote }}}
+            - name: EXPECTED_GENERATION
+              valueFrom:
+                secretKeyRef: {name: {{ .Release.Name }}-db-bootstrap, key: generation}
+          volumeMounts:
+            - {name: bootstrap, mountPath: /run/sigilo-bootstrap, readOnly: true}
+            - {name: database, mountPath: /run/sigilo-db, readOnly: true}
+            - {name: postgres-ca, mountPath: /run/sigilo-postgres-ca, readOnly: true}
+      volumes:
+        - name: bootstrap
+          configMap: {name: {{ .Release.Name }}-bootstrap}
+        - name: database
+          secret:
+            secretName: {{ .Release.Name }}-db-bootstrap
+            items: [{key: migration.dsn, path: migration.dsn}]
+            defaultMode: 0440
+        - name: postgres-ca
+          {{- include "sigilo.postgresCA" . | nindent 10 }}
+{{- end }}

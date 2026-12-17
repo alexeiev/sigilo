@@ -50,7 +50,7 @@ postgresql:
 
 # Subchart groundhog2k/postgres. Cria o banco sigilo numa instância de primário único.
 postgres:
-  enabled: false
+  enabled: true
   fullnameOverride: sigilo-postgres
   image:
     registry: docker.io
@@ -59,15 +59,18 @@ postgres:
   serviceAccount:
     create: false
     name: sigilo-postgres
+  service:
+    annotations:
+      service.beta.openshift.io/serving-cert-secret-name: sigilo-postgres-tls
   podSecurityContext:
     seccompProfile: {type: RuntimeDefault}
-    fsGroup: 999
+    fsGroup: 999 # null no OpenShift
     supplementalGroups: null
   securityContext:
     runAsUser: 999 # null no OpenShift
     runAsGroup: 999 # null no OpenShift
   settings:
-    existingSecret: sigilo-postgres-auth # chave POSTGRES_PASSWORD de um Secret existente
+    existingSecret: sigilo-postgres-auth # Secret gerido pelo chart
     authMethod: scram-sha-256
     initDbArgs: --auth-local=scram-sha-256 --auth-host=scram-sha-256
     dataDir: /var/lib/postgresql
@@ -100,6 +103,13 @@ postgres:
       whenDeleted: Retain
       whenScaled: Retain
 
+# Bootstrap usado com postgres.enabled=true.
+bootstrap:
+  # Secret TLS opcional para a URL pública. Vazio usa o certificado da CA interna.
+  gatewayTLSSecret: ""
+  adminKey: "" # opcional, token base64url aleatório de 32 bytes para ativação no navegador
+  approvedPrimaryStartedAt: "" # preenchido apenas após validar o estado do primário recuperado
+
 # Limites maxmemory, em MiB. Os recursos dos pods são definidos no template.
 valkey:
   payload:
@@ -120,7 +130,7 @@ network:
 
 security:
   fsGroup: 1001 # Kubernetes. No OpenShift o grupo é atribuído pela SCC.
-  # Quatro Secrets existentes e distintos, no namespace da release.
+  # Quatro Secrets distintos. O modo integrado gera-os na release.
   secrets:
     gateway: sigilo-gateway-files
     core: sigilo-core-files

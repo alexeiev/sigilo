@@ -43,6 +43,11 @@ spec:
   template:
     metadata:
       labels: {{- $labels | nindent 8 }}
+      {{- if $root.Values.postgres.enabled }}
+      annotations:
+        sigilo.io/bootstrap-code: {{ $root.Files.Get "files/run-with-lease.sh" | cat ($root.Files.Get "files/lease-renew.sh") ($root.Files.Get "files/gateway-client.sh") | sha256sum | quote }}
+        sigilo.io/approved-primary: {{ $root.Values.bootstrap.approvedPrimaryStartedAt | sha256sum | quote }}
+      {{- end }}
     spec:
       nodeSelector: {kubernetes.io/os: linux, kubernetes.io/arch: amd64}
       serviceAccountName: {{ $root.Release.Name }}-{{ $name }}
@@ -54,10 +59,32 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels: {{- $labels | nindent 14 }}
+      {{- if and $root.Values.postgres.enabled (eq $name "gateway") }}
+      initContainers:
+        - name: gateway-client
+          image: {{ include "sigilo.postgresImage" $root | quote }}
+          command: ["/bin/sh", "/run/sigilo-bootstrap/gateway-client.sh"]
+          securityContext:
+            {{- include "sigilo.containerSecurity" $root | nindent 12 }}
+            {{- if eq $root.Values.global.platform "kubernetes" }}
+            runAsUser: 1001
+            {{- end }}
+          volumeMounts:
+            - {name: bootstrap, mountPath: /run/sigilo-bootstrap, readOnly: true}
+            - {name: client-ca, mountPath: /run/sigilo-client-ca, readOnly: true}
+            - {name: gateway-client, mountPath: /run/sigilo-gateway-client}
+      {{- end }}
       containers:
         - name: {{ $name }}
           image: {{ printf "%s@%s" $root.Values.images.app.repository $digest | quote }}
+          {{- if $root.Values.postgres.enabled }}
+          command: ["/bin/sh", "/run/sigilo-bootstrap/run-with-lease.sh", "/opt/sigilo/bin/{{ $spec.command }}"]
+          {{- else }}
           command: ["/opt/sigilo/bin/{{ $spec.command }}"]
+          {{- end }}
+          {{- if $root.Values.postgres.enabled }}
+          imagePullPolicy: IfNotPresent
+          {{- end }}
           securityContext: {{- include "sigilo.containerSecurity" . | nindent 12 }}
           ports:
             - name: https
@@ -66,7 +93,7 @@ spec:
           startupProbe:
             tcpSocket: {port: https}
             periodSeconds: 2
-            failureThreshold: 30
+            failureThreshold: {{ if $root.Values.postgres.enabled }}240{{ else }}30{{ end }}
           livenessProbe:
             tcpSocket: {port: https}
           readinessProbe:
@@ -78,16 +105,26 @@ spec:
             - {name: SIGILO_TOPOLOGY, value: cluster-single-primary}
             - {name: SIGILO_READY_SOCKET, value: /run/sigilo-probe/ready.sock}
             - {name: SIGILO_CORE_LEASE_FILE, value: /run/sigilo-lease/lease.json}
+            {{- if and $root.Values.postgres.enabled (eq $name "gateway") $root.Values.bootstrap.gatewayTLSSecret }}
+            - {name: SIGILO_TLS_CERT, value: /run/sigilo-public-tls/tls.crt}
+            - {name: SIGILO_TLS_KEY, value: /run/sigilo-public-tls/tls.key}
+            {{- else }}
             - {name: SIGILO_TLS_CERT, value: /run/sigilo/server.crt}
             - {name: SIGILO_TLS_KEY, value: /run/sigilo/server.key}
+            {{- end }}
             {{- if eq $name "gateway" }}
             - {name: SIGILO_WEB_ADDR, value: "0.0.0.0:8443"}
             - {name: SIGILO_INTERNAL_CA, value: /run/sigilo/core-ca.crt}
+            {{- if $root.Values.postgres.enabled }}
+            - {name: SIGILO_CLIENT_CERT, value: /run/sigilo-gateway-client/client.crt}
+            - {name: SIGILO_CLIENT_KEY, value: /run/sigilo-gateway-client/client.key}
+            {{- else }}
             - {name: SIGILO_CLIENT_CERT, value: /run/sigilo/core-client.crt}
             - {name: SIGILO_CLIENT_KEY, value: /run/sigilo/core-client.key}
+            {{- end }}
             - {name: SIGILO_SECRET_ORIGIN, value: "https://{{ $root.Release.Name }}-core.{{ $root.Release.Namespace }}.svc:9443"}
             - {name: SIGILO_PUBLIC_ORIGIN, value: {{ printf "https://%s" $host | quote }}}
-            {{- if $root.Values.development.identityAdministration.enabled }}
+            {{- if or $root.Values.postgres.enabled $root.Values.development.identityAdministration.enabled }}
             - {name: SIGILO_AUTH_CONFIG_FILE, value: /run/sigilo/auth-dev.json}
             - {name: SIGILO_DEV_ADMIN_BOOTSTRAP_FILE, value: /run/sigilo-admin/key}
             - {name: SIGILO_DEV_PROVIDER_KEY_FILE, value: /run/sigilo-provider-encryption/key}
@@ -108,22 +145,77 @@ spec:
             {{- end }}
           volumeMounts:
             - {name: config, mountPath: /run/sigilo, readOnly: true}
-            - {name: lease, mountPath: /run/sigilo-lease, readOnly: true}
+            - {name: lease, mountPath: /run/sigilo-lease, readOnly: {{ not $root.Values.postgres.enabled }}}
+            {{- if $root.Values.postgres.enabled }}
+            - {name: bootstrap, mountPath: /run/sigilo-bootstrap, readOnly: true}
+            - {name: postgres-ca, mountPath: /run/sigilo-postgres-ca, readOnly: true}
+            {{- if eq $name "gateway" }}
+            - {name: gateway-client, mountPath: /run/sigilo-gateway-client, readOnly: true}
+            {{- if $root.Values.bootstrap.gatewayTLSSecret }}
+            - {name: public-tls, mountPath: /run/sigilo-public-tls, readOnly: true}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - {name: probe, mountPath: /run/sigilo-probe}
-            {{- if and (eq $name "gateway") $root.Values.development.identityAdministration.enabled }}
+            {{- if and (eq $name "gateway") (or $root.Values.postgres.enabled $root.Values.development.identityAdministration.enabled) }}
             - {name: dev-admin-bootstrap, mountPath: /run/sigilo-admin, readOnly: true}
             - {name: dev-provider-key, mountPath: /run/sigilo-provider-encryption, readOnly: true}
             {{- end }}
+        {{- if $root.Values.postgres.enabled }}
+        - name: lease-renew
+          image: {{ include "sigilo.postgresImage" $root | quote }}
+          command: ["/bin/sh", "/run/sigilo-bootstrap/lease-renew.sh"]
+          securityContext:
+            {{- include "sigilo.containerSecurity" $root | nindent 12 }}
+            {{- if eq $root.Values.global.platform "kubernetes" }}
+            runAsUser: 1001
+            {{- end }}
+          env:
+            - name: EXPECTED_GENERATION
+              valueFrom:
+                secretKeyRef: {name: {{ $root.Release.Name }}-db-fence, key: generation}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - {name: lease, mountPath: /run/sigilo-lease}
+            - {name: bootstrap, mountPath: /run/sigilo-bootstrap, readOnly: true}
+            - {name: postgres-ca, mountPath: /run/sigilo-postgres-ca, readOnly: true}
+            - {name: fence, mountPath: /run/sigilo-fence, readOnly: true}
+        {{- end }}
       volumes:
         - name: config
           secret:
             secretName: {{ $spec.secret }}
             defaultMode: 0440
         - name: lease
+          {{- if $root.Values.postgres.enabled }}
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: bootstrap
+          configMap: {name: {{ $root.Release.Name }}-bootstrap}
+        - name: postgres-ca
+          {{- include "sigilo.postgresCA" $root | nindent 10 }}
+        - name: fence
+          secret:
+            secretName: {{ $root.Release.Name }}-db-fence
+            items: [{key: dsn, path: dsn}]
+            defaultMode: 0440
+        {{- if eq $name "gateway" }}
+        - name: client-ca
+          secret: {secretName: {{ $root.Release.Name }}-gateway-client-signer, defaultMode: 0440}
+        - name: gateway-client
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        {{- if $root.Values.bootstrap.gatewayTLSSecret }}
+        - name: public-tls
+          secret: {secretName: {{ $root.Values.bootstrap.gatewayTLSSecret }}, defaultMode: 0440}
+        {{- end }}
+        {{- end }}
+          {{- else }}
           configMap:
             name: {{ $root.Values.security.leaseConfigMap }}
             items: [{key: lease.json, path: lease.json}]
-        {{- if and (eq $name "gateway") $root.Values.development.identityAdministration.enabled }}
+          {{- end }}
+        {{- if and (eq $name "gateway") (or $root.Values.postgres.enabled $root.Values.development.identityAdministration.enabled) }}
         - name: dev-admin-bootstrap
           secret:
             secretName: {{ default "sigilo-dev-admin-bootstrap" $root.Values.development.identityAdministration.bootstrapSecret | quote }}

@@ -4,13 +4,16 @@
 {{- if or $pg.useDeployment (and (not $pg.storage.requestedSize) (not $pg.storage.persistentVolumeClaimName)) }}
   {{- fail "Bundled PostgreSQL requires a StatefulSet and persistent storage" }}
 {{- end }}
-{{- if ne ($pg.service.type | default "ClusterIP") "ClusterIP" }}
+{{- if or (ne ($pg.service.type | default "ClusterIP") "ClusterIP") (ne (int $pg.service.port) 5432) }}
   {{- fail "Bundled PostgreSQL requires an internal ClusterIP Service" }}
 {{- end }}
 {{- if or (ne $pg.serviceAccount.name "sigilo-postgres") $pg.serviceAccount.create }}
   {{- fail "Bundled PostgreSQL uses the sigilo-postgres ServiceAccount managed by the parent chart" }}
 {{- end }}
 {{- if eq .Values.global.platform "openshift" }}
+  {{- if ne (index $pg.service.annotations "service.beta.openshift.io/serving-cert-secret-name") (first $pg.extraSecrets).name }}
+    {{- fail "OpenShift: use the same Secret name in postgres.service.annotations and postgres.extraSecrets[0].name" }}
+  {{- end }}
   {{- if or $pg.podSecurityContext.fsGroup $pg.podSecurityContext.supplementalGroups $pg.securityContext.runAsUser $pg.securityContext.runAsGroup }}
     {{- fail "OpenShift: set postgres.podSecurityContext.fsGroup, postgres.securityContext.runAsUser and postgres.securityContext.runAsGroup to null to use the SCC-assigned UID and group" }}
   {{- end }}
@@ -46,6 +49,8 @@ spec:
             matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "gateway") | nindent 14 }}
         - podSelector:
             matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "core") | nindent 14 }}
+        - podSelector:
+            matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "db-init") | nindent 14 }}
       ports:
         - {protocol: TCP, port: 5432}
 {{- end }}

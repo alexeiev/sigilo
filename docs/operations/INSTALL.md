@@ -11,14 +11,14 @@ Os [valores padrão](../../charts/sigilo/values.yaml) já fixam as referências 
 | Gateway e núcleo | `docker.io/ceievfa/sigilo@sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60` |
 | Envelopes e sessões | `docker.io/ceievfa/sigilo-valkey@sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2` |
 
-Na raiz do projeto, use Bash, Helm e Cosign 3. A verificação abaixo usa o perfil padrão com PostgreSQL externo. Confira a versão do chart e verifique as duas referências renderizadas contra a identidade da release. Esta etapa é local e consulta os registros de imagens e assinaturas.
+Na raiz do projeto, use Bash, Helm e Cosign 3. A verificação abaixo renderiza com `postgres.enabled=false` para identificar as duas imagens Sigilo. Confira a versão do chart e verifique as duas referências renderizadas contra a identidade da release. Esta etapa é local e consulta os registros de imagens e assinaturas.
 
 ```bash
 (
   set -euo pipefail
   helm show chart charts/sigilo
   helm lint --strict charts/sigilo
-  imagens=$(helm template sigilo charts/sigilo --namespace sigilo |
+  imagens=$(helm template sigilo charts/sigilo --namespace sigilo --set postgres.enabled=false |
     awk '$1 == "image:" {gsub(/"/, "", $2); print $2}' | sort -u)
   test "$(wc -l <<< "$imagens")" -eq 2
   while read -r imagem; do
@@ -36,13 +36,13 @@ Compare o resultado com a tabela e as [notas da versão](DOCKER-HUB.md#verificar
 ## Preparar o ambiente
 
 - Use um namespace dedicado. A política de negação padrão abrange todo o namespace. Os pods exigem nós Linux AMD64 e acesso às imagens do Docker Hub. Confira se o CNI aplica NetworkPolicies de entrada e saída, com DNS e seletor de primário válidos. No Kubernetes, use Pod Security Restricted e valide `security.fsGroup` para ler os Secrets. No OpenShift, valide SCC `restricted-v2` com UID e grupo atribuídos pela plataforma.
-- Provisione o primário externo ou habilite `postgres.enabled` conforme o manual do chart. Execute as [migrações](../../backend/migrations) com uma conta dedicada e configure [permissões separadas](../../backend/db) para os serviços. Uma autoridade externa deve manter a geração ativa em `lease.json` no ConfigMap `sigilo-active-lease`.
-- Configure OAuth nativo do OpenShift ou Keycloak OIDC com mapeamentos explícitos. IBM IAM exige validação específica. Mantenha `development.identityAdministration.enabled=false`.
+- O padrão instala o PostgreSQL e prepara o banco automaticamente. No modo externo (`postgres.enabled=false`), execute as [migrações](../../backend/migrations) com uma conta dedicada e configure [permissões separadas](../../backend/db). Uma autoridade externa mantém a geração ativa em `lease.json` no ConfigMap `sigilo-active-lease`.
+- O modo integrado oferece ativação do administrador local no primeiro acesso. Para federação, configure OAuth nativo do OpenShift ou Keycloak OIDC com mapeamentos explícitos.
 - Confira os seletores de DNS, roteador e PostgreSQL, incluindo o ingresso no namespace de dados. Autorize em `network.identityEgressCIDRs` apenas os destinos aprovados do provedor em HTTPS. A lista vazia bloqueia essa saída.
 - A Route padrão usa passthrough. O certificado do Gateway deve cobrir o DNS público e o do núcleo deve cobrir `sigilo-core.sigilo.svc` para a release e o namespace abaixo. O certificado cliente do Gateway deve incluir a URI `spiffe://sigilo.test/gateway`. Valide TLS em todas as conexões.
 - Mantenha os Valkeys sem swap, dumps, volumes persistentes, AOF, RDB ou backups. A substituição dos pods pode invalidar links e sessões. Planeje a janela de atualização antes de trocar imagens.
 
-Provisione os quatro Secrets fora do Git e do Helm. Os [templates](../../charts/sigilo/templates) montam seus arquivos em `/run/sigilo`. Confira a leitura pelo usuário efetivo dos pods.
+No modo externo, provisione os quatro Secrets fora do Git e do Helm. Os [templates](../../charts/sigilo/templates) montam seus arquivos em `/run/sigilo`. Confira a leitura pelo usuário efetivo dos pods.
 
 | Secret padrão | Arquivos |
 | --- | --- |
@@ -60,6 +60,12 @@ Use um único arquivo local `$HOME/sigilo.yaml` **sem credenciais** com os ajust
 global:
   platform: openshift
   host: sigilo
+postgres:
+  podSecurityContext:
+    fsGroup: null
+  securityContext:
+    runAsUser: null
+    runAsGroup: null
 ```
 
 O prefixo é o nome curto informado ou o nome da release. Para `sigilo` e domínio `apps.example.org`, o resultado é `sigilo.apps.example.org`. Reserve um prefixo único no cluster. A Route e `SIGILO_PUBLIC_ORIGIN` são renderizados juntos. O instalador lê o recurso de cluster [Ingress da API de configuração do OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/config_apis/ingress-config-openshift-io-v1). A aplicação continua sem token de ServiceAccount.
@@ -108,15 +114,15 @@ helm upgrade --install sigilo charts/sigilo -n sigilo -f "$HOME/sigilo.yaml" \
   --reset-values --dry-run=server
 ```
 
-Em um ambiente gerenciado por GitOps, promova a revisão pelo controlador autorizado. Para uma instalação ou atualização manual aprovada, execute após a validação e com o tráfego externo bloqueado.
+Em um ambiente gerenciado por GitOps, verifique se o controlador pode executar o Helm conectado ao cluster para reutilizar o Secret de bootstrap. Para renderização somente offline, use o modo externo com recursos previamente preparados. Para uma instalação ou atualização manual aprovada, execute após a validação e com o tráfego externo bloqueado.
 
 ```bash
 helm upgrade --install sigilo charts/sigilo -n sigilo -f "$HOME/sigilo.yaml" \
-  --reset-values --wait --timeout 10m
+  --reset-values --wait --wait-for-jobs --timeout 15m
 helm status sigilo -n sigilo
 kubectl -n sigilo get deployments,statefulsets -o custom-columns='NOME:.metadata.name,IMAGEM:.spec.template.spec.containers[*].image'
 # Apenas para o perfil Route no OpenShift
 oc -n sigilo get route sigilo-gateway -o custom-columns='HOST:.spec.host,TLS:.spec.tls.termination'
 ```
 
-Confira os quatro workloads, os dois digests, a exposição selecionada e a prontidão dos pods. Homologue autenticação, consumo concorrente com dados fictícios, isolamento e recuperação antes de abrir o tráfego. Na perda da autoridade de estado, isole o primário antigo e os caches, interrompa as leases e mantenha o tráfego fechado. A recuperação exige nova geração, stores vazios e invalidação dos links e credenciais anteriores.
+Confira os workloads, os digests, a exposição selecionada e a prontidão dos pods. Homologue autenticação, consumo concorrente com dados fictícios, isolamento e recuperação antes de abrir o tráfego. Na perda da autoridade de estado, isole o primário antigo e os caches, interrompa as leases e mantenha o tráfego fechado. A recuperação exige nova geração, stores vazios e invalidação dos links e credenciais anteriores.
