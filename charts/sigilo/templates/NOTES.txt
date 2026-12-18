@@ -5,3 +5,14 @@ kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .R
 {{ if eq (include "sigilo.exposure" .) "route" }}
 oc -n {{ .Release.Namespace }} get route {{ .Release.Name }}-gateway
 {{ end }}
+
+{{- if .Values.postgres.enabled }}
+
+Para criar a primeira conta de administrador, encaminhe a porta de configuração:
+kubectl -n {{ .Release.Namespace }} port-forward deployment/{{ .Release.Name }}-gateway 9444:9444
+
+Abra https://localhost:9444, escolha a senha e depois entre em https://{{ include "sigilo.host" . }}.
+
+Para confiar na configuração local e no TLS de borda do chart, a CA está no Secret {{ .Values.security.secrets.gateway }},
+chave "core-ca.crt". Confie nessa CA no navegador de teste.
+{{- end }}

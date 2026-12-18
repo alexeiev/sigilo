@@ -323,6 +323,7 @@ func (h *Handler) audit(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		"auth.login_succeeded", "auth.login_failed", "auth.denied", "auth.logout", "policy.updated", "iam.updated",
 		"auth.provider_enabled", "auth.provider_disabled", "auth.provider_test_succeeded",
 		"auth.provider_created", "auth.provider_updated", "auth.provider_deleted", "iam.auditor_granted", "iam.auditor_revoked",
+		"iam.local_created", "iam.local_updated", "iam.local_disabled", "iam.local_enabled", "iam.local_removed",
 		"token.created", "token.revoked", "recovery.invalidate"}, filter.Kind) {
 		httpapi.WriteError(w, secretproto.ErrInvalid)
 		return

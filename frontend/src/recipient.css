@@ -79,3 +79,8 @@
 .sigilo-recipient-card .sigilo-recipient-primary:hover:not(:disabled) {
   filter: brightness(.91);
 }
+
+.sigilo-recipient-signin {
+  justify-self: center;
+  min-height: 2.75rem;
+}

@@ -34,7 +34,7 @@ func (h *Handler) serveFederation(w http.ResponseWriter, r *http.Request) bool {
 		}
 	case r.URL.Path == "/auth/local/bootstrap" || r.URL.Path == "/auth/local/login":
 		if exactMethod(w, r, http.MethodPost) {
-			h.localLogin(w, r)
+			h.localLogin(w, r, false)
 		}
 	case r.URL.Path == profilePath || strings.HasPrefix(r.URL.Path, profilePath+"/"):
 		h.identityProfiles(w, r)

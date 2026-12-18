@@ -1,0 +1,112 @@
+{{- if .Values.postgres.enabled }}
+{{- $name := printf "%s-lease" .Release.Name }}
+{{- $claim := include "sigilo.postgresClaim" . }}
+{{- $witness := printf "%s-db-lease" .Release.Name }}
+{{- $existing := lookup "v1" "ConfigMap" .Release.Namespace $witness }}
+{{- $credentials := lookup "v1" "Secret" .Release.Namespace (printf "00-%s-bootstrap-material" .Release.Name) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $witness }}
+  annotations:
+    helm.sh/resource-policy: keep
+    {{- if or (and $existing (eq (index $existing.metadata.annotations "sigilo.io/first-boot") "true")) (and .Release.IsInstall (not $credentials) (not $existing)) }}
+    sigilo.io/first-boot: "true"
+    {{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ $witness | quote }}]
+    verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: [{{ $claim | quote }}]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 30
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 55
+      template:
+        metadata:
+          labels: {{- include "sigilo.selector" (dict "root" . "name" "lease") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ $name }}
+          automountServiceAccountToken: false
+          securityContext: {{- include "sigilo.podSecurity" . | nindent 12 }}
+          initContainers:
+            {{- include "sigilo.leaseClient" (dict "root" . "action" "snapshot" "claim" $claim "witness" $witness) | nindent 12 }}
+            - name: postgres-identity
+              image: {{ include "sigilo.postgresImage" . | quote }}
+              command: ["/bin/sh", "/run/sigilo-bootstrap/lease-probe.sh"]
+              securityContext:
+                {{- include "sigilo.containerSecurity" . | nindent 16 }}
+                {{- if eq .Values.global.platform "kubernetes" }}
+                runAsUser: 1001
+                {{- end }}
+              env:
+                - name: EXPECTED_GENERATION
+                  valueFrom:
+                    secretKeyRef: {name: {{ .Release.Name }}-db-fence, key: generation}
+              volumeMounts:
+                - {name: bootstrap, mountPath: /run/sigilo-bootstrap, readOnly: true}
+                - {name: work, mountPath: /run/lease-work}
+                - {name: fence, mountPath: /run/sigilo-fence, readOnly: true}
+                - {name: postgres-ca, mountPath: /run/sigilo-postgres-ca, readOnly: true}
+          containers:
+            {{- include "sigilo.leaseClient" (dict "root" . "action" "publish" "claim" $claim "witness" $witness) | nindent 12 }}
+          volumes:
+            - name: bootstrap
+              configMap: {name: {{ .Release.Name }}-bootstrap}
+            - name: work
+              emptyDir: {medium: Memory, sizeLimit: 1Mi}
+            - name: fence
+              secret: {secretName: {{ .Release.Name }}-db-fence, defaultMode: 0440}
+            - name: postgres-ca
+              {{- include "sigilo.postgresCA" . | nindent 14 }}
+            - name: api
+              projected:
+                sources:
+                  - serviceAccountToken: {path: token, expirationSeconds: 600}
+                  - configMap:
+                      name: kube-root-ca.crt
+                      items: [{key: ca.crt, path: ca.crt}]
+                  - downwardAPI:
+                      items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]
+{{- end }}

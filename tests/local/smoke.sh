@@ -197,7 +197,7 @@ first=$!
 second=$!
 wait "$first"
 wait "$second"
-[[ "$(psql -qtAc 'SELECT count(*) FROM control.schema_migrations;')" == 12 ]]
+[[ "$(psql -qtAc 'SELECT count(*) FROM control.schema_migrations;')" == 13 ]]
 local_admin_grants=$(docker exec -i --user postgres "$pg" psql -X -U postgres -d sigilo -v ON_ERROR_STOP=1 -qtA <<'SQL'
 BEGIN;
 SELECT iam.bootstrap_local_admin(
@@ -208,7 +208,7 @@ FROM iam.local_administrator a JOIN iam.principal_grants g ON g.principal_id=a.p
 ROLLBACK;
 SQL
 )
-[[ "$local_admin_grants" == $'t\ncreate,read,revoke' ]]
+[[ "$local_admin_grants" == $'t\ncreate,read,recipient,revoke' ]]
 auditor_changes=$(docker exec -i --user postgres "$pg" psql -X -U postgres -d sigilo -v ON_ERROR_STOP=1 -qtA <<'SQL'
 BEGIN;
 INSERT INTO control.system_state(generation) VALUES ('00000000-0000-4000-8000-000000000001');

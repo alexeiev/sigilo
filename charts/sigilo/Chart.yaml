@@ -2,7 +2,7 @@ apiVersion: v2
 name: sigilo
 description: Compartilhamento de segredos de uso único no Kubernetes e OpenShift
 type: application
-version: 0.2.1
+version: 0.3.0
 appVersion: "1.0.0"
 home: https://github.com/alexeiev/sigilo
 icon: https://raw.githubusercontent.com/alexeiev/sigilo/f1b11e30746e9c23825b914e3650ebee063cf4dc/frontend/src/sigilo-mark.png
@@ -12,6 +12,11 @@ maintainers:
   - name: alexeiev
     url: https://github.com/alexeiev
 keywords: [security, secrets, kubernetes, openshift, valkey]
+dependencies:
+  - name: postgres
+    version: 1.6.10
+    repository: https://groundhog2k.github.io/helm-charts/
+    condition: postgres.enabled
 annotations:
   artifacthub.io/displayName: Sigilo
   artifacthub.io/provider: Sigilo
@@ -19,9 +24,15 @@ annotations:
   artifacthub.io/category: security
   artifacthub.io/changes: |
     - kind: added
-      description: Ícone do Sigilo no catálogo do Artifact Hub
+      description: Instalação num comando com PostgreSQL interno por padrão e opção de banco externo
+    - kind: added
+      description: Renovação da lease após reinício do PostgreSQL com verificação de continuidade e bloqueio de restauro
   artifacthub.io/images: |
     - name: sigilo
       image: docker.io/ceievfa/sigilo@sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60
     - name: sigilo-valkey
       image: docker.io/ceievfa/sigilo-valkey@sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2
+    - name: postgres
+      image: docker.io/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    - name: lease-client
+      image: docker.io/library/node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c

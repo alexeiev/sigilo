@@ -2,7 +2,8 @@ import {Button, Form, TextInput, Title} from '@patternfly/react-core';
 import {KeyIcon} from '@patternfly/react-icons';
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {api, authenticatedRequest, code} from './api';
-import {msg, Status} from './shell';
+import {useMessages, Status} from './shell';
+import {useLanguage} from './language';
 import './api-token.css';
 
 type Scope = 'secrets:read' | 'secrets:create' | 'secrets:revoke';
@@ -13,8 +14,7 @@ type Page = Readonly<{items: readonly Token[]; next_cursor?: string}>;
 
 const endpoint = '/api/v1/tokens';
 const day = 86400;
-const english = navigator.language.toLowerCase().startsWith('en');
-const copy = english ? {
+const english = {
   title: 'API token', token: 'Bearer token', issue: 'Generate token', copy: 'Copy token', close: 'Close',
   scopes: 'Permissions', validity: 'Validity', year: '1 year (365 days)', month: '30 days',
   expires: 'Expires on', issued: 'Copy the token before closing this window. It is shown only once.',
@@ -23,7 +23,8 @@ const copy = english ? {
   issuedTokens: 'Manage issued tokens', noTokens: 'No active tokens on this page.',
   revoke: 'Revoke', confirm: 'Revoke this token?', cancel: 'Cancel', revoked: 'Token revoked.',
   permissions: {'secrets:read': 'Read your links', 'secrets:create': 'Create links', 'secrets:revoke': 'Revoke your links'},
-} : {
+};
+const portuguese = {
   title: 'Token de API', token: 'Token Bearer', issue: 'Gerar token', copy: 'Copiar token', close: 'Fechar',
   scopes: 'Permissões', validity: 'Validade', year: '1 ano (365 dias)', month: '30 dias',
   expires: 'Expira em', issued: 'Copie o token antes de fechar esta janela. Ele é exibido uma única vez.',
@@ -35,6 +36,9 @@ const copy = english ? {
 };
 
 function TokenList({onProblem}: {onProblem: (message: string) => void}) {
+  const {language} = useLanguage();
+  const msg = useMessages();
+  const copy = language === 'en' ? english : portuguese;
   const [page, setPage] = useState<Page>();
   const [cursor, setCursor] = useState('');
   const [confirm, setConfirm] = useState<string>();
@@ -53,7 +57,7 @@ function TokenList({onProblem}: {onProblem: (message: string) => void}) {
       if (!controller.signal.aborted) setPage(result);
     }).catch(() => {if (!controller.signal.aborted) onProblem(msg.unavailable);});
     return () => controller.abort();
-  }, [cursor, onProblem]);
+  }, [cursor, onProblem, msg.unavailable]);
 
   async function revoke(id: string) {
     if (lock.current) return;
@@ -77,7 +81,7 @@ function TokenList({onProblem}: {onProblem: (message: string) => void}) {
   }
 
   const active = page?.items.filter(item => !item.revoked_at && Date.parse(item.expires_at) > Date.now());
-  const formatter = new Intl.DateTimeFormat(document.documentElement.lang, {dateStyle: 'medium', timeStyle: 'short'});
+  const formatter = new Intl.DateTimeFormat(language, {dateStyle: 'medium', timeStyle: 'short'});
   return <section className="sigilo-token-list" aria-label={copy.issuedTokens}>
     <Status message={notice} />
     {active?.length === 0 && <p>{copy.noTokens}</p>}
@@ -102,6 +106,9 @@ function TokenList({onProblem}: {onProblem: (message: string) => void}) {
 }
 
 export function APITokenDialog({onClose}: {onClose: () => void}) {
+  const {language} = useLanguage();
+  const msg = useMessages();
+  const copy = language === 'en' ? english : portuguese;
   const dialog = useRef<HTMLDialogElement>(null);
   const alive = useRef(false);
   const pending = useRef(false);
@@ -158,7 +165,7 @@ export function APITokenDialog({onClose}: {onClose: () => void}) {
     }
   }
 
-  const formatter = new Intl.DateTimeFormat(document.documentElement.lang, {dateStyle: 'medium', timeStyle: 'short'});
+  const formatter = new Intl.DateTimeFormat(language, {dateStyle: 'medium', timeStyle: 'short'});
   return <dialog ref={dialog} className="sigilo-panel sigilo-token-dialog" aria-labelledby="token-dialog-title"
     onCancel={event => {event.preventDefault(); if (!pending.current) onClose();}}>
     <header className="sigilo-token-heading">

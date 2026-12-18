@@ -2,7 +2,8 @@ import {Button, Content, Title} from '@patternfly/react-core';
 import {ListIcon} from '@patternfly/react-icons';
 import {useEffect, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {api, code} from './api';
-import {Status, msg} from './shell';
+import {Status, useMessages} from './shell';
+import {useLanguage} from './language';
 import type {LinkStatus} from './dashboard';
 import './secret-list.css';
 
@@ -20,7 +21,6 @@ type StateFilter = LinkStatus | 'unviewed' | '';
 type Filters = Readonly<{created: string; expires: string; creator: string; creatorId: string}>;
 
 const noFilters: Filters = {created: '', expires: '', creator: '', creatorId: ''};
-const states = () => ({active: msg.active, consumed: msg.viewed, expired: msg.expired, revoked: msg.revokedState});
 
 function dateFilter(values: URLSearchParams, name: string, value: string) {
   if (!value) return;
@@ -49,7 +49,8 @@ function requestPage(route: string, query: string, signal: AbortSignal, cursor?:
 }
 
 function DateCell({value}: {value: string}) {
-  const formatter = new Intl.DateTimeFormat(document.documentElement.lang, {dateStyle: 'medium', timeStyle: 'short'});
+  const {language} = useLanguage();
+  const formatter = new Intl.DateTimeFormat(language, {dateStyle: 'medium', timeStyle: 'short'});
   return <time dateTime={value}>{formatter.format(Date.parse(value))}</time>;
 }
 
@@ -71,6 +72,8 @@ export function SecretList({audit = false, status, onFilter, onSwitchAccount, ve
   onSwitchAccount: () => void;
   version: number;
 }) {
+  const msg = useMessages();
+  const states = {active: msg.active, consumed: msg.viewed, expired: msg.expired, revoked: msg.revokedState};
   const [items, setItems] = useState<readonly Metadata[] | null>(null);
   const [cursor, setCursor] = useState<string>();
   const [problem, setProblem] = useState<'denied' | 'unavailable'>();
@@ -176,7 +179,7 @@ export function SecretList({audit = false, status, onFilter, onSwitchAccount, ve
                   onChange={event => setStatus(event.currentTarget.value as StateFilter)}>
                   <option value="">{msg.all}</option>
                   {audit && <option value="unviewed">{msg.unviewed}</option>}
-                  {Object.entries(states()).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                  {Object.entries(states).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
                 </select>
               </FilterHeading>
               <FilterHeading title={msg.linkCreated}>
@@ -193,7 +196,7 @@ export function SecretList({audit = false, status, onFilter, onSwitchAccount, ve
                 <strong>{item.creator.name}</strong>
                 <small>{item.creator.provider} · {item.creator.id.slice(0, 8)}</small>
               </span>}</td>}
-              <td><span className={`sigilo-secret-badge ${item.status}`}>{states()[item.status]}</span></td>
+              <td><span className={`sigilo-secret-badge ${item.status}`}>{states[item.status]}</span></td>
               <td><DateCell value={item.created_at} /></td>
               <td><DateCell value={item.expires_at} /></td>
             </tr>)}</tbody>

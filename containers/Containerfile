@@ -10,13 +10,25 @@ ARG SIGILO_VERSION=dev
 RUN sh scripts/build-sigiloctl.sh /downloads
 COPY scripts/install-sigiloctl.sh /tmp/install-cli.sh
 RUN --mount=type=secret,id=sigiloctl_signer --mount=type=secret,id=sigiloctl_allowed_signers \
-    if [ -f /run/secrets/sigiloctl_signer ]; then \
-      cp /run/secrets/sigiloctl_allowed_signers /downloads/sigiloctl-allowed-signers && \
-      chmod 0644 /downloads/sigiloctl-allowed-signers && \
-      ssh-keygen -Y sign -f /run/secrets/sigiloctl_signer -n sigiloctl /downloads/sigiloctl-sha256.txt && \
-      ssh-keygen -Y verify -f /downloads/sigiloctl-allowed-signers -I sigiloctl -n sigiloctl \
-        -s /downloads/sigiloctl-sha256.txt.sig < /downloads/sigiloctl-sha256.txt && \
-      cp /tmp/install-cli.sh /downloads/install-cli.sh; fi
+    set -eu; \
+    work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; \
+    key=/run/secrets/sigiloctl_signer; \
+    allowed=/run/secrets/sigiloctl_allowed_signers; \
+    if [ ! -f "$key" ]; then \
+      test ! -f "$allowed"; \
+      key="$work/signer"; \
+      ssh-keygen -q -t ed25519 -N '' -f "$key"; \
+    fi; \
+    if [ -f "$allowed" ]; then \
+      install -m 0644 "$allowed" /downloads/sigiloctl-allowed-signers; \
+    else \
+      public_key=$(ssh-keygen -y -f "$key"); \
+      printf 'sigiloctl %s\n' "$public_key" > /downloads/sigiloctl-allowed-signers; \
+    fi; \
+    ssh-keygen -Y sign -f "$key" -n sigiloctl /downloads/sigiloctl-sha256.txt; \
+    ssh-keygen -Y verify -f /downloads/sigiloctl-allowed-signers -I sigiloctl -n sigiloctl \
+      -s /downloads/sigiloctl-sha256.txt.sig < /downloads/sigiloctl-sha256.txt; \
+    cp /tmp/install-cli.sh /downloads/install-cli.sh
 
 FROM docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS go
 WORKDIR /src
@@ -33,7 +45,8 @@ COPY frontend/.npmrc frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/index.html frontend/s.html frontend/tsconfig.json frontend/vite.config.mjs ./
 COPY frontend/src/ ./src/
-RUN npm run build
+ARG SIGILO_VERSION=dev
+RUN VITE_SIGILO_VERSION="$SIGILO_VERSION" npm run build
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:10.2@sha256:f0c7b9ae9914fcf183e7c36fc46864903c2d2caf3af327421913ae54b3d29e94
 COPY --from=go /out/ /opt/sigilo/bin/

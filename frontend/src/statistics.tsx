@@ -2,7 +2,8 @@ import {Content, Title} from '@patternfly/react-core';
 import {BanIcon, ClockIcon, EyeIcon, LinkIcon} from '@patternfly/react-icons';
 import {useEffect, useState} from 'react';
 import {api, code} from './api';
-import {Status, msg} from './shell';
+import {Status, useMessages} from './shell';
+import {useLanguage} from './language';
 import {MetricCards} from './dashboard';
 
 type Statistics = Readonly<{
@@ -15,6 +16,8 @@ type Statistics = Readonly<{
 }>;
 
 export function StatisticsPanel() {
+  const msg = useMessages();
+  const {language} = useLanguage();
   const [statistics, setStatistics] = useState<Statistics | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'hidden' | 'error'>('loading');
 
@@ -31,7 +34,7 @@ export function StatisticsPanel() {
     return () => controller.abort();
   }, []);
 
-  const dates = new Intl.DateTimeFormat(document.documentElement.lang, {dateStyle: 'medium', timeStyle: 'short'});
+  const dates = new Intl.DateTimeFormat(language, {dateStyle: 'medium', timeStyle: 'short'});
   return <section className="sigilo-overview" aria-labelledby="statistics-title">
     <div className="sigilo-panel">
       <Title id="statistics-title" headingLevel="h2" size="xl">{msg.statisticsPeriod}</Title>

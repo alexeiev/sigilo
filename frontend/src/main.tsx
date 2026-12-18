@@ -3,12 +3,13 @@ import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {api, authenticatedRequest, code, type Policy, type Principal, type Provider} from './api';
 import {seal} from './crypto/v1';
 import {createLink} from './link';
-import {Status, Workspace, mount, msg, providerName, workspacePath, type Notification, type WorkspacePath} from './shell';
+import {Status, Workspace, mount, useMessages, providerName, workspacePath, type Message, type Notification, type WorkspacePath} from './shell';
 import {SecretList} from './secret-list';
 import {useConsumptionNotices} from './consumption-notices';
 import {StatisticsPanel} from './statistics';
 import {Dashboard, type LinkStatus} from './dashboard';
-import {IdentityAdmin, LocalAdminLogin} from './identity-admin';
+import {IdentityAdmin} from './identity-admin';
+import {LocalLogin} from './local-login';
 import {UserAdmin} from './user-admin';
 import {APITokenDialog} from './api-token';
 import {SigiloctlGuide} from './sigiloctl-guide';
@@ -24,12 +25,13 @@ function readFilter(): LinkStatus | undefined {
 }
 
 function Home() {
+  const msg = useMessages();
   const [principal, setPrincipal] = useState<Principal | null>(null);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [providers, setProviders] = useState<Provider[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [problem, setProblem] = useState('');
-  const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState<Message>();
+  const [notice, setNotice] = useState<Message>();
   const [tokenOpen, setTokenOpen] = useState(false);
   const [path, setPath] = useState(workspacePath);
   const [filter, setFilter] = useState<LinkStatus | undefined>(readFilter);
@@ -48,7 +50,7 @@ function Home() {
     const controller = new AbortController();
     const init = {signal: controller.signal};
     if (new URL(location.href).searchParams.get('login') === 'failed') {
-      setProblem(msg.loginFailed);
+      setProblem('loginFailed');
       history.replaceState(null, '', location.pathname);
     }
     void api<Provider[]>('/api/v1/auth/providers', init)
@@ -56,7 +58,7 @@ function Home() {
       .catch(() => {
         if (controller.signal.aborted) return;
         setProviders([]);
-        setProblem(msg.unavailable);
+        setProblem('unavailable');
       });
     void api<Principal>('/api/v1/me', init)
       .then(async user => {
@@ -69,7 +71,7 @@ function Home() {
       })
       .catch(err => {
         if (controller.signal.aborted || code(err) === 401) return;
-        setProblem(code(err) === 403 ? msg.notAllowed : msg.unavailable);
+        setProblem(code(err) === 403 ? 'notAllowed' : 'unavailable');
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     const clear = () => {
@@ -83,8 +85,8 @@ function Home() {
       viewVersion.current++;
       clear();
       leaving.current = false;
-      setProblem('');
-      setNotice('');
+      setProblem(undefined);
+      setNotice(undefined);
       setPath(workspacePath());
       setFilter(readFilter());
     };
@@ -100,8 +102,8 @@ function Home() {
     };
   }, []);
 
-  function notify(text: string, kind: Notification['kind'] = 'success') {
-    const item = {id: ++notificationID.current, text, kind, time: new Date()};
+  function notify(message: Message, kind: Notification['kind'] = 'success') {
+    const item = {id: ++notificationID.current, message, kind, time: new Date()};
     setNotifications(previous => [item, ...previous].slice(0, 10));
   }
 
@@ -112,8 +114,8 @@ function Home() {
     if (secretField.current) secretField.current.value = '';
     if (shareField.current) shareField.current.value = '';
     setShare(null);
-    setProblem('');
-    setNotice('');
+    setProblem(undefined);
+    setNotice(undefined);
     history.pushState(null, '', url);
     setPath(target);
     setFilter(status);
@@ -124,8 +126,8 @@ function Home() {
     if (pending.current || !policy || !secretField.current) return;
     pending.current = true;
     setLoading(true);
-    setProblem('');
-    setNotice('');
+    setProblem(undefined);
+    setNotice(undefined);
     setShare(null);
     const view = viewVersion.current;
     const form = event.currentTarget;
@@ -141,13 +143,13 @@ function Home() {
         minutes ? {...request, ttl_seconds: Number(minutes) * 60} : request);
       const link = createLink(created.url, location.origin, created.consumption_token, sealed.key);
       if (!leaving.current && viewVersion.current === view) {
-        notify(msg.createdNotice);
+        notify('createdNotice');
         setShare({link, id: created.id});
         setListVersion(value => value + 1);
       }
     } catch (err) {
       if (!leaving.current && viewVersion.current === view) {
-        const message = code(err) === 401 ? msg.loginFailed : msg.createFailed;
+        const message = code(err) === 401 ? 'loginFailed' : 'createFailed';
         setProblem(message);
         notify(message, 'error');
       }
@@ -162,7 +164,7 @@ function Home() {
       await authenticatedRequest('/auth/logout', 'POST');
       location.assign('/');
     } catch {
-      setProblem(msg.unavailable);
+      setProblem('unavailable');
     } finally {
       setShare(null);
       if (secretField.current) secretField.current.value = '';
@@ -176,11 +178,11 @@ function Home() {
     try {
       await authenticatedRequest('/api/v1/secrets/' + encodeURIComponent(share.id), 'DELETE');
       setShare(null);
-      setNotice(msg.revoked);
-      notify(msg.revoked);
+      setNotice('revoked');
+      notify('revoked');
       setListVersion(value => value + 1);
     } catch {
-      setProblem(msg.unavailable);
+      setProblem('unavailable');
     } finally {
       pending.current = false;
       setLoading(false);
@@ -188,27 +190,30 @@ function Home() {
   }
 
   if (!principal) {
-    const local = !loading && providers?.find(provider => provider.kind === 'local');
-    return <SignIn providers={loading ? null : providers} problem={problem}
-      local={local ? <LocalAdminLogin bootstrap={Boolean(local.bootstrap)} /> : undefined} />;
+    const local = loading ? undefined : providers?.find(provider => provider.kind === 'local');
+    if (local?.setup_url && (local.bootstrap || location.origin === local.setup_url)) {
+      return <SignIn providers={[]} problem={problem ? msg[problem] : ''} setup={<LocalLogin provider={local} />} />;
+    }
+    return <SignIn providers={loading ? null : providers} problem={problem ? msg[problem] : ''}
+      local={local ? <LocalLogin provider={local} /> : undefined} />;
   }
 
   const canViewStatistics = principal.roles.some(role => role === 'Admin' || role === 'Auditor');
   const canManageIdentity = Boolean(providers?.some(provider => provider.kind === 'local') && principal.roles.includes('Admin'));
 
   const inbox: Notification[] = [
-    ...received.consumptions.map(item => ({
-      id: item.id, text: msg.linkConsumedNotice, kind: 'success' as const, time: new Date(item.consumed_at),
+    ...received.consumptions.map<Notification>(item => ({
+      id: item.id, message: 'linkConsumedNotice', kind: 'success', time: new Date(item.consumed_at),
     })),
     ...notifications,
   ].sort((a, b) => b.time.getTime() - a.time.getTime()).slice(0, 10);
   const profile = providers?.find(provider => provider.id === principal.provider);
   return <Workspace path={path} onNavigate={navigate} account={principal.display_name || msg.identity}
-    accountProvider={profile ? providerName(profile) : principal.provider}
+    accountProvider={profile ? providerName(profile, msg) : principal.provider}
     onLogout={() => void logout()} canCreate={policy !== null} onOpenToken={() => setTokenOpen(true)}
     canViewStatistics={canViewStatistics} canManageIdentity={canManageIdentity} notifications={inbox} onClearNotifications={() => {received.clear(); setNotifications([]);}}>
-    <Status message={problem} error />
-    <Status message={notice} />
+    <Status message={problem ? msg[problem] : ''} error />
+    <Status message={notice ? msg[notice] : ''} />
     {tokenOpen && <APITokenDialog onClose={() => setTokenOpen(false)} />}
     {path === '/' && <Dashboard onFilter={status => navigate('/secrets', status)} key={listVersion} />}
     {path === '/secrets' && <SecretList status={filter} version={listVersion}
@@ -217,7 +222,7 @@ function Home() {
       onSwitchAccount={() => void logout()} /> : <Status message={msg.noListAccess} />)}
     {path === '/statistics' && (canViewStatistics ? <StatisticsPanel /> : <Status message={msg.noDashboardAccess} />)}
     {path === '/docs/api' && <SigiloctlGuide />}
-    {path === '/admin/users' && (canManageIdentity ? <UserAdmin providers={providers ?? []} /> : <Status message={msg.notAllowed} />)}
+    {path === '/admin/users' && (canManageIdentity ? <UserAdmin providers={providers ?? []} currentUser={principal.id} /> : <Status message={msg.notAllowed} />)}
     {path === '/admin/authentication' && (canManageIdentity ? <IdentityAdmin /> : <Status message={msg.noDashboardAccess} />)}
     {path === '/secrets/new' && !loading && !policy && <Status message={msg.notAllowed} />}
     {path === '/secrets/new' && policy && <div className="sigilo-send">
@@ -262,8 +267,8 @@ function Home() {
           <TextInput ref={shareField} aria-label={msg.share} value={share.link} readOnlyVariant="default" />
           <div className="sigilo-actions">
             <Button className="sigilo-send-primary" onClick={() => { void navigator.clipboard.writeText(share.link)
-              .then(() => setNotice(msg.copied))
-            .catch(() => setProblem(msg.clipboardFailed)); }}>{msg.copy}</Button>
+              .then(() => setNotice('copied'))
+            .catch(() => setProblem('clipboardFailed')); }}>{msg.copy}</Button>
             <Button variant="danger" isDisabled={loading} onClick={() => void revoke()}>{msg.revoke}</Button>
           </div>
         </section>
@@ -272,8 +277,13 @@ function Home() {
   </Workspace>;
 }
 
+function RecipientLoginComplete() {
+  const msg = useMessages();
+  return <main className="sigilo-shell sigilo-recipient"><Status message={msg.recipientClose} /></main>;
+}
+
 if (location.pathname === '/recipient-login-complete') {
-  mount(<main className="sigilo-shell sigilo-recipient"><Status message={msg.recipientClose} /></main>);
+  mount(<RecipientLoginComplete />);
   window.close();
 } else {
   mount(<Home />);

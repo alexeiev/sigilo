@@ -2,7 +2,8 @@ import {Button, Content, Title} from '@patternfly/react-core';
 import {BanIcon, ClockIcon, EyeIcon, LinkIcon} from '@patternfly/react-icons';
 import {useEffect, useState} from 'react';
 import {api, code} from './api';
-import {Status, msg} from './shell';
+import {Status, useMessages} from './shell';
+import {useLanguage} from './language';
 import './dashboard.css';
 
 export type LinkStatus = 'active' | 'consumed' | 'expired' | 'revoked';
@@ -18,7 +19,8 @@ const colors: Record<Segment, string> = {
 type Metric = {key: string; label: string; value: number; Icon: typeof LinkIcon};
 
 export function MetricCards({metrics}: {metrics: readonly Metric[]}) {
-  const format = new Intl.NumberFormat(document.documentElement.lang);
+  const {language} = useLanguage();
+  const format = new Intl.NumberFormat(language);
   return <dl className="sigilo-metrics">
     {metrics.map(({key, label, value, Icon}) => (
       <div key={key} className={`sigilo-panel sigilo-metric ${key}`}>
@@ -30,8 +32,10 @@ export function MetricCards({metrics}: {metrics: readonly Metric[]}) {
 }
 
 export function Dashboard({onFilter}: {onFilter: (status?: LinkStatus) => void}) {
+  const msg = useMessages();
+  const {language} = useLanguage();
   const [summary, setSummary] = useState<Summary>();
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<'noDashboardAccess' | 'unavailable'>();
   const [selected, setSelected] = useState<Segment>();
   const [preview, setPreview] = useState<Segment>();
   const focused = preview ?? selected;
@@ -40,17 +44,17 @@ export function Dashboard({onFilter}: {onFilter: (status?: LinkStatus) => void})
     const controller = new AbortController();
     void api<Summary>('/api/v1/secrets/summary', {signal: controller.signal}).then(setSummary).catch(error => {
       if (!controller.signal.aborted) {
-        setMessage(code(error) === 403 ? msg.noDashboardAccess : msg.unavailable);
+        setMessage(code(error) === 403 ? 'noDashboardAccess' : 'unavailable');
       }
     });
     return () => controller.abort();
   }, []);
 
-  if (!summary) return <Status message={message || msg.busy} error={Boolean(message && message !== msg.noDashboardAccess)} />;
+  if (!summary) return <Status message={msg[message ?? 'busy']} error={message === 'unavailable'} />;
 
   const values = {viewed: summary.consumed, pendingViews: summary.active, unavailableViews: summary.expired + summary.revoked};
-  const format = new Intl.NumberFormat(document.documentElement.lang);
-  const percent = new Intl.NumberFormat(document.documentElement.lang, {style: 'percent', maximumFractionDigits: 1});
+  const format = new Intl.NumberFormat(language);
+  const percent = new Intl.NumberFormat(language, {style: 'percent', maximumFractionDigits: 1});
   const share = (value: number) => summary.created === 0 ? 0 : value / summary.created;
   const show = focused ? values[focused] : summary.created;
 

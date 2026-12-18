@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"sigilo/backend/internal/auth"
+	"sigilo/backend/internal/httpapi"
 	"sigilo/backend/internal/secretproto"
 )
 
@@ -43,6 +44,17 @@ func New(files fs.FS) (*Handler, error) {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.serveHTTP(w, r, false)
+}
+
+// SetupHandler is only installed on the dedicated pod loopback listener.
+func (h *Handler) SetupHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.serveHTTP(w, r, true)
+	})
+}
+
+func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, setup bool) {
 	headers := w.Header()
 	headers.Set("Cache-Control", "no-store")
 	headers.Set("Content-Security-Policy", browserPolicy)
@@ -51,6 +63,35 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	headers.Set("X-Content-Type-Options", "nosniff")
 	headers.Set("Strict-Transport-Security", "max-age=31536000")
 	headers.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+
+	if setup {
+		if h.federation == nil || "https://"+r.Host != h.federation.SetupOrigin() {
+			http.NotFound(w, r)
+			return
+		}
+		switch r.URL.Path {
+		case "/auth/local/bootstrap":
+			if exactMethod(w, r, http.MethodPost) {
+				h.localLogin(w, r, true)
+			}
+			return
+		case "/api/v1/auth/providers":
+			if exactMethod(w, r, http.MethodGet) {
+				value, err := h.federation.Options(r.Context())
+				writeResult(w, value, err)
+			}
+			return
+		case "/api/v1/me":
+			httpapi.WriteError(w, auth.ErrNoSession)
+			return
+		case "/":
+		default:
+			if !strings.HasPrefix(r.URL.Path, "/assets/") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+	}
 
 	if !h.allowPeer(w, r) {
 		return

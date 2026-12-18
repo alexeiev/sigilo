@@ -11,7 +11,7 @@ import (
 
 const profilePath = "/api/v1/admin/authentication/providers"
 
-func (h *Handler) localLogin(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) localLogin(w http.ResponseWriter, r *http.Request, setup bool) {
 	bootstrap := r.URL.Path == "/auth/local/bootstrap"
 	var input struct {
 		Username string `json:"username"`
@@ -19,14 +19,14 @@ func (h *Handler) localLogin(w http.ResponseWriter, r *http.Request) {
 		Key      string `json:"bootstrap_key,omitempty"`
 	}
 	fields := []string{"username", "password"}
-	if bootstrap {
+	if bootstrap && !setup {
 		fields = append(fields, "bootstrap_key")
 	}
 	if err := secretproto.DecodeRequiredRequest(r, 8192, &input, fields...); err != nil {
 		httpapi.WriteError(w, err)
 		return
 	}
-	if err := h.federation.LocalLogin(w, r, bootstrap, input.Username, input.Password, input.Key); err != nil {
+	if err := h.federation.LocalLogin(w, r, bootstrap, setup, input.Username, input.Password, input.Key); err != nil {
 		httpapi.WriteError(w, err)
 		return
 	}
