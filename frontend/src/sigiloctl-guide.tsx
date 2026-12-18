@@ -6,7 +6,7 @@ import './sigiloctl-guide.css';
 
 const english = navigator.language.toLowerCase().startsWith('en');
 const copy = english ? {
-  install: 'Build sigiloctl from the repository root',
+  install: 'Download sigiloctl',
   credentials: 'Set your token',
   tokenPrompt: 'Sigilo token',
   tokenHelp: 'Copy your token from the account menu and paste it at the hidden Bash prompt. Select the corresponding permission when creating the token. Listing and lookup use Consult own links.',
@@ -22,7 +22,7 @@ const copy = english ? {
   id: 'LINK_ID',
   command: 'Copy command',
 } : {
-  install: 'Compilar o sigiloctl na raiz do repositório',
+  install: 'Descarregar o sigiloctl',
   credentials: 'Configurar o token',
   tokenPrompt: 'Token do Sigilo',
   tokenHelp: 'Copie o token no menu da conta e cole-o no campo oculto do Bash. Ao gerar o token, selecione a permissão da operação. Para listar e consultar, marque «Consultar os próprios links».',
@@ -58,7 +58,7 @@ export function SigiloctlGuide() {
   const origin = location.origin;
   const target = ' -u ' + origin;
   return <div className="sigilo-cli-guide">
-    <Example id="cli-install" title={copy.install} command="go build -mod=readonly -trimpath -o ./sigiloctl ./backend/cmd/sigiloctl" />
+    <Example id="cli-install" title={copy.install} command={'curl -kfsSL ' + origin + '/download/cli | bash'} />
     <Example id="cli-token" title={copy.credentials} command={"read -rs -p '" + copy.tokenPrompt + " > ' SIGILO_TOKEN && export SIGILO_TOKEN"}>
       <p>{copy.tokenHelp} {copy.ca}</p>
     </Example>

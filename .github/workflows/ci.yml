@@ -169,6 +169,9 @@ jobs:
             grep -Fq "GOARCH=${target#*-}" <<< "$metadata"
           done
           sha256sum sigiloctl-darwin-arm64 sigiloctl-linux-amd64 sigiloctl-linux-arm64 | cmp - sigiloctl-sha256.txt
+          bash -n install-cli.sh
+          ssh-keygen -Y verify -f sigiloctl-allowed-signers -I sigiloctl -n sigiloctl \
+            -s sigiloctl-sha256.txt.sig < sigiloctl-sha256.txt
           version=$(docker run --rm --network none --read-only --cap-drop=ALL \
             --entrypoint /opt/sigilo/ui/downloads/sigiloctl-linux-amd64 "sigilo:$GITHUB_SHA" --version)
           expected="$GITHUB_SHA"

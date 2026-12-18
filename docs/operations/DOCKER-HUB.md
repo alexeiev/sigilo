@@ -78,7 +78,16 @@ cosign verify \
   "${IMAGE:?}"
 ```
 
-A rota opcional `/download/cli` usa uma assinatura SSH separada da assinatura Cosign da release. A CI não recebe a chave SSH. Em builds separados que habilitem o instalador, o BuildKit recebe a chave de assinatura em `sigiloctl_signer` e a lista pública de signatários em `sigiloctl_allowed_signers`, com identidade SSH `sigiloctl`. Invalide o cache da etapa `cli` ao trocar ou remover o signatário. Para usar a CLI, siga a [compilação pelo código-fonte](../../README.md#sigiloctl).
+A imagem serve o instalador em `/download/cli` sem autenticação. O build inclui os três executáveis, o manifesto SHA-256 e a assinatura SSH usada pelo instalador. Por padrão, a etapa `cli` gera um signatário efémero e inclui apenas a chave pública na imagem. Essa assinatura acompanha o build e pode variar entre builds do mesmo código. Para usar um signatário próprio, forneça a chave via `sigiloctl_signer` do BuildKit e, opcionalmente, a lista `sigiloctl_allowed_signers` com a identidade `sigiloctl`. Invalide o cache da etapa `cli` ao trocar ou remover o signatário. O GitHub Releases continua a publicar o manifesto com assinatura Cosign verificável separadamente.
+
+Para validar uma CA privada fornecida pelo operador, use o mesmo certificado para o script e para as transferências que o script faz:
+
+```bash
+export SIGILO_CA_FILE=/caminho/sigilo-ca.crt
+curl --cacert "$SIGILO_CA_FILE" -fsSL https://sigilo.example.org/download/cli | bash
+```
+
+O portal mostra o comando com `-k` para facilitar os testes com CA privada. Nesse modo, a origem do script e da chave que ele carrega depende da ligação inicial. Quando a CA está disponível, use o comando com `--cacert` acima para verificar essa ligação.
 
 ## Publicar o chart
 
