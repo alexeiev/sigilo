@@ -156,11 +156,11 @@ func (d *directory) principal(ctx context.Context, id string) (Principal, error)
 		if err := recheck(ctx, tx, id, ""); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `SELECT id::text, provider_id, kind,
+		return tx.QueryRow(ctx, `SELECT id::text, provider_id, kind, COALESCE(display_name, ''),
 			ARRAY(SELECT role FROM iam.principal_roles r WHERE r.principal_id=p.id ORDER BY role),
 			ARRAY(SELECT capability FROM iam.principal_grants g WHERE g.principal_id=p.id ORDER BY capability)
 			FROM iam.principals p WHERE p.enabled AND p.id=$1::text::uuid`, id).
-			Scan(&result.ID, &result.Provider, &result.Kind, &result.Roles, &result.grants)
+			Scan(&result.ID, &result.Provider, &result.Kind, &result.DisplayName, &result.Roles, &result.grants)
 	})
 	result.Recipient = result.Can("recipient")
 	return result, err

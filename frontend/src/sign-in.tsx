@@ -4,10 +4,11 @@ import type {Provider} from './api';
 import {LoginOptions, msg, Status} from './shell';
 import './sign-in.css';
 
-export function SignIn({providers, problem, local, continuation}: {
+export function SignIn({providers, problem, local, setup, continuation}: {
   providers: readonly Provider[] | null;
   problem: string;
   local?: ReactNode;
+  setup?: ReactNode;
   continuation?: {waiting: boolean; select: (provider: string) => void; cancel: () => void};
 }) {
   return (
@@ -23,7 +24,7 @@ export function SignIn({providers, problem, local, continuation}: {
           </div>
         </div>
         <section className="sigilo-signin-card" aria-labelledby="access-title">
-          <div className="sigilo-signin-heading">
+          {setup ?? <><div className="sigilo-signin-heading">
             <Title id="access-title" headingLevel="h1" size="2xl">{msg.accessTitle}</Title>
             {Boolean(providers?.length) && <p>{continuation ? msg.recipientSignIn : msg.accessHint}</p>}
           </div>
@@ -31,11 +32,11 @@ export function SignIn({providers, problem, local, continuation}: {
           {providers ? <LoginOptions providers={providers} onSeparateLogin={continuation?.select} /> : <Status message={problem ? '' : msg.busy} />}
           {continuation?.waiting && <Status message={msg.recipientReturn} />}
           {continuation && <Button variant="link" onClick={continuation.cancel}>{msg.cancel}</Button>}
-          {providers?.length === 0 && !problem && <Status message={msg.noLoginOptions} />}
+          {providers?.length === 0 && !local && !problem && <Status message={msg.noLoginOptions} />}
           {local && <div className="sigilo-signin-local">
             {local}
             <p>{msg.localAccountHint}</p>
-          </div>}
+          </div>}</>}
         </section>
       </div>
     </main>

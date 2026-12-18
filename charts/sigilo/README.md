@@ -16,19 +16,23 @@ Use um único comando Helm da plataforma com `--wait --wait-for-jobs`. O Job de 
 
 ### Primeiro acesso
 
-Abra a URL do Sigilo e escolha **Administrador local** para definir a senha. Se tiver incluído um token aleatório em `bootstrap.adminKey` no momento da instalação, use esse token. O padrão gera o token automaticamente. Neste caso, consulte-o com um utilizador autorizado a ler o Secret:
+Crie a primeira conta pela tela **Bem-vindo ao Sigilo**. Use uma conta Kubernetes com permissão de encaminhar portas do pod do Gateway:
 
 ```bash
-kubectl -n sigilo get secret sigilo-dev-admin-bootstrap -o jsonpath='{.data.key}' | base64 -d
+kubectl -n sigilo port-forward deployment/sigilo-gateway 9444:9444
 ```
 
-Depois da ativação, o administrador pode configurar os provedores de autenticação pela interface. O token de ativação é só para criar a conta inicial. Guarde-o no seu gestor de segredos e mantenha-o fora do Git.
+Em OpenShift, pode usar `oc` no mesmo comando. Abra `https://localhost:9444`, escolha uma senha para `admin` e siga o link para entrar na URL da aplicação. O listener de configuração aceita ligações apenas pelo loopback do pod e a criação é encerrada após a primeira conta. Em **Utilizadores**, o administrador pode criar contas locais com os papéis **Admin**, **User** ou **Auditor**. Um provedor externo é opcional.
 
-Se for usar a CA interna do Gateway num navegador de teste, extraia o certificado da CA e adicione-o aos certificados confiáveis desse navegador:
+Ao criar ou editar uma conta local, preencha a senha e confirme-a. **User** pode criar e gerir os próprios links. **Auditor** pode consultar o histórico global e os indicadores. **Admin** também pode gerir contas e provedores. Desativar, remover ou editar uma conta invalida suas sessões e seus tokens de API. Ao remover uma conta, o histórico de links e de auditoria é preservado.
+
+Para confiar na CA do listener local e, quando aplicável, na CA da URL pública, importe o certificado no navegador:
 
 ```bash
 kubectl -n sigilo get secret sigilo-gateway-files -o jsonpath='{.data.core-ca\.crt}' | base64 -d > sigilo-ca.crt
 ```
+
+A proposta que inclui contas locais requer uma imagem do Sigilo com a migração de contas locais. Ao testar o chart a partir do Git, configure a referência da imagem candidata.
 
 ### Continuidade do banco integrado
 
@@ -143,10 +147,10 @@ helm upgrade --install sigilo oci://ghcr.io/alexeiev/charts/sigilo \
   --create-namespace -f sigilo-kind.yaml --wait --wait-for-jobs --timeout 15m
 
 kubectl --context kind-sigilo-lab --namespace sigilo \
-  port-forward --address 127.0.0.1 svc/sigilo-gateway 443:8443
+  port-forward --address 127.0.0.1 deployment/sigilo-gateway 443:8443 9444:9444
 ```
 
-Abra `https://sigilo.test` com a CA de teste confiável. O túnel usa a porta local 443 para corresponder à origem HTTPS configurada no chart. Se o sistema reservar essa porta ou exigir privilégios para a abrir, use um controlador de Ingress no kind e siga o exemplo de [Kubernetes](#kubernetes). Use dados fictícios. [Guia do kind](https://kind.sigs.k8s.io/docs/user/quick-start/) · [Referência de port-forward](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_port-forward/).
+Abra `https://localhost:9444` para criar a conta inicial e entre em `https://sigilo.test` com a CA de teste confiável. O túnel usa a porta local 443 para corresponder à origem HTTPS configurada no chart. Se o sistema reservar essa porta ou exigir privilégios para a abrir, use um controlador de Ingress no kind e siga o exemplo de [Kubernetes](#kubernetes). Use dados fictícios. [Guia do kind](https://kind.sigs.k8s.io/docs/user/quick-start/) · [Referência de port-forward](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_port-forward/).
 
 ## OpenShift
 
@@ -282,7 +286,6 @@ Os limites do Valkey configuram `maxmemory`. Os recursos do pod são fixos no ch
 | `postgres.securityContext.runAsUser` e `runAsGroup` | `999` | UID e GID dos contêineres do PostgreSQL. Em OpenShift, use `null` em ambos. |
 | `postgres.resources` | `{}` | Pedidos e limites de CPU e memória do PostgreSQL. Dimensione conforme o número de ligações, a carga e o armazenamento. |
 | `bootstrap.gatewayTLSSecret` | `""` | Secret TLS opcional com o certificado confiável da origem pública. Vazio usa a CA interna do chart. |
-| `bootstrap.adminKey` | `""` | Token de ativação opcional, base64url canónico de 32 bytes aleatórios. Vazio gera um token. Defina apenas na primeira instalação e proteja o ficheiro de valores. |
 | `bootstrap.leaseClientImage` | Node.js 26.14.0 fixado por digest | Executa o cliente da API no CronJob de renovação. Ajuste para um espelho interno com o mesmo digest. |
 | `bootstrap.leaseAPICIDRs` | `[]` | Destinos HTTPS da API Kubernetes autorizados para o CronJob. O Helm conectado lê o Service `kubernetes` e os respetivos EndpointSlices no namespace `default`. Forneça os CIDRs se o instalador não puder consultar esses recursos ou se o CNI usar outros endereços. |
 
@@ -309,7 +312,7 @@ O chart retém o PVC criado pelo StatefulSet após a remoção da release. O ban
 | `security.leaseConfigMap` | `sigilo-active-lease` | Nome do ConfigMap com a chave `lease.json` no modo externo. |
 | `observability.enabled` | `false` | Cria regras de disponibilidade com `PrometheusRule`. Requer a CRD, um Prometheus que selecione as regras e métricas do kube-state-metrics. |
 | `development.identityAdministration.enabled` | `false` | O modo integrado já habilita o administrador local e a gestão de provedores. No modo externo, esta opção permite o mesmo fluxo com `auth-dev.json` e os dois Secrets abaixo. |
-| `development.identityAdministration.bootstrapSecret` | `sigilo-dev-admin-bootstrap` | Secret com a chave `key` para ativar o administrador local. Gerado no modo integrado. |
+| `development.identityAdministration.bootstrapSecret` | `sigilo-dev-admin-bootstrap` | Secret com a chave `key` para o fluxo legado opcional do laboratório com banco externo. |
 | `development.identityAdministration.providerSecret` | `sigilo-dev-provider-encryption` | Secret com a chave `key` usada pelo Gateway para cifrar credenciais dos provedores. Gerado no modo integrado. |
 
 ## Verificar a assinatura do pacote

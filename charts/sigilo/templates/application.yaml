@@ -118,7 +118,13 @@ spec:
             - {name: SIGILO_PUBLIC_ORIGIN, value: {{ printf "https://%s" $host | quote }}}
             {{- if or $root.Values.postgres.enabled $root.Values.development.identityAdministration.enabled }}
             - {name: SIGILO_AUTH_CONFIG_FILE, value: /run/sigilo/auth-dev.json}
+            {{- if $root.Values.postgres.enabled }}
+            - {name: SIGILO_LOCAL_SETUP_ADDR, value: "127.0.0.1:9444"}
+            - {name: SIGILO_LOCAL_SETUP_CERT, value: /run/sigilo/server.crt}
+            - {name: SIGILO_LOCAL_SETUP_KEY, value: /run/sigilo/server.key}
+            {{- else }}
             - {name: SIGILO_DEV_ADMIN_BOOTSTRAP_FILE, value: /run/sigilo-admin/key}
+            {{- end }}
             - {name: SIGILO_DEV_PROVIDER_KEY_FILE, value: /run/sigilo-provider-encryption/key}
             - {name: SIGILO_DEV_ISSUER_EGRESS_CIDRS, value: {{ join " " $root.Values.network.identityEgressCIDRs | quote }}}
             {{- else }}
@@ -151,7 +157,9 @@ spec:
             {{- end }}
             - {name: probe, mountPath: /run/sigilo-probe}
             {{- if and (eq $name "gateway") (or $root.Values.postgres.enabled $root.Values.development.identityAdministration.enabled) }}
+            {{- if not $root.Values.postgres.enabled }}
             - {name: dev-admin-bootstrap, mountPath: /run/sigilo-admin, readOnly: true}
+            {{- end }}
             - {name: dev-provider-key, mountPath: /run/sigilo-provider-encryption, readOnly: true}
             {{- end }}
       volumes:
@@ -187,11 +195,13 @@ spec:
             items: [{key: lease.json, path: lease.json}]
           {{- end }}
         {{- if and (eq $name "gateway") (or $root.Values.postgres.enabled $root.Values.development.identityAdministration.enabled) }}
+        {{- if not $root.Values.postgres.enabled }}
         - name: dev-admin-bootstrap
           secret:
             secretName: {{ default "sigilo-dev-admin-bootstrap" $root.Values.development.identityAdministration.bootstrapSecret | quote }}
             defaultMode: 0440
             items: [{key: key, path: key}]
+        {{- end }}
         - name: dev-provider-key
           secret:
             secretName: {{ $root.Values.development.identityAdministration.providerSecret }}

@@ -5,6 +5,7 @@ import {open, type Envelope} from './crypto/v1';
 import {parseFragment} from './link';
 import {Status, mount, msg} from './shell';
 import {SignIn} from './sign-in';
+import {LocalLogin} from './local-login';
 import './recipient.css';
 
 let pendingLink = parseFragment(window.location.hash);
@@ -91,7 +92,7 @@ function Recipient() {
     if (!signIn) return;
     const controller = new AbortController();
     void api<Provider[]>('/api/v1/auth/providers', {signal: controller.signal})
-      .then(items => setProviders(items.filter(item => item.kind !== 'local')))
+      .then(setProviders)
       .catch(() => { if (!controller.signal.aborted) setProblem(msg.unavailable); });
     return () => controller.abort();
   }, [signIn]);
@@ -134,7 +135,13 @@ function Recipient() {
     };
   }, [selectedProvider, reveal]);
 
-  if (signIn) return <SignIn providers={providers} problem={problem} continuation={{
+  const local = providers?.find(item => item.kind === 'local' && !item.bootstrap);
+  if (signIn) return <SignIn providers={providers?.filter(item => item.kind !== 'local') ?? null} problem={problem}
+    local={local ? <LocalLogin provider={local} onSignedIn={() => {
+      setSignIn(false);
+      setSelectedProvider(undefined);
+      void reveal(true);
+    }} /> : undefined} continuation={{
     waiting: Boolean(selectedProvider),
     select: provider => { setProblem(''); setSelectedProvider(provider); },
     cancel: () => { setProblem(''); setSelectedProvider(undefined); setSignIn(false); },

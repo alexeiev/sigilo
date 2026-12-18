@@ -7,9 +7,11 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +41,7 @@ type Service struct {
 	bearerIssuers    map[string]*Provider
 	profiles         map[string]ProviderConfig
 	bootstrapKey     []byte
+	setupOrigin      string
 	providerCipher   cipher.AEAD
 	providerNetworks []netip.Prefix
 	origin           string
@@ -75,6 +78,19 @@ func Load(ctx context.Context, file, origin string, lease *operational.Lease) (*
 			return nil, ErrUnavailable
 		}
 		s.bootstrapKey = key
+	}
+	if address := os.Getenv("SIGILO_LOCAL_SETUP_ADDR"); address != "" {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil || host != "127.0.0.1" || !operational.ValidListen(address) {
+			return nil, ErrUnavailable
+		}
+		if value, err := strconv.ParseUint(port, 10, 16); err != nil || value == 0 {
+			return nil, ErrUnavailable
+		}
+		s.setupOrigin = "https://localhost:" + port
+	}
+	if s.localEnabled() {
+		var err error
 		s.providerNetworks, err = parseProviderNetworks(os.Getenv("SIGILO_DEV_ISSUER_EGRESS_CIDRS"))
 		if err != nil {
 			return nil, err
@@ -103,7 +119,7 @@ func Load(ctx context.Context, file, origin string, lease *operational.Lease) (*
 		}
 		s.profiles[cfg.ID] = cfg
 		s.order = append(s.order, cfg.ID)
-		if s.bootstrapKey != nil {
+		if s.localEnabled() {
 			continue
 		}
 		p, err := s.loadProvider(ctx, cfg, origin)
@@ -163,7 +179,7 @@ func (s *Service) Begin(w http.ResponseWriter, r *http.Request, id string, recip
 	if err != nil {
 		return "", err
 	}
-	if s.bootstrapKey != nil {
+	if s.localEnabled() {
 		cookie(w, testCookie, "", -1)
 	}
 	cookie(w, transactionCookie, browser, 300)
@@ -191,7 +207,7 @@ func (s *Service) Complete(w http.ResponseWriter, r *http.Request, id, state, co
 		_ = s.directory.audit(r.Context(), "", p.id, "auth.login_denied")
 		return false, err
 	}
-	if s.bootstrapKey != nil {
+	if s.localEnabled() {
 		if current, err := s.activeProvider(r.Context(), id, true); err != nil || current.revision != p.revision {
 			return false, ErrDenied
 		}
@@ -246,7 +262,7 @@ func (s *Service) Authenticate(r *http.Request, mutation, required bool) (Sessio
 			return Session{}, ErrDenied
 		}
 	}
-	if s.bootstrapKey != nil {
+	if s.localEnabled() {
 		ctx := r.Context()
 		if err := s.directory.read(ctx, func(tx pgx.Tx) error { return s.sessionProviderAllowed(ctx, tx, session) }); err != nil {
 			return Session{}, err
@@ -273,7 +289,9 @@ func (s *Service) Logout(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Service) Principal(ctx context.Context, session Session) (Principal, error) {
 	principal, err := s.directory.principal(apiContext(ctx, session), session.PrincipalID)
-	principal.DisplayName = session.DisplayName
+	if principal.Provider != localProvider {
+		principal.DisplayName = session.DisplayName
+	}
 	return principal, err
 }
 

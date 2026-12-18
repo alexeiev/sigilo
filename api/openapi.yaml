@@ -638,37 +638,14 @@ paths:
                     kind: {type: string, enum: [openshift, keycloak, oidc, ibm, local]}
                     label: {type: string, maxLength: 80}
                     bootstrap: {type: boolean}
+                    setup_url: {type: string, format: uri}
+                    workspace_url: {type: string, format: uri}
         '503': {$ref: '#/components/responses/Unavailable'}
   /auth/local/bootstrap:
     post:
       operationId: bootstrapLocalAdministrator
-      summary: Criar a conta administrativa local uma única vez no perfil dev
-      description: Exige um Origin igual ao da aplicação e a chave de instalação entregue pelo operador.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [username, password, bootstrap_key]
-              properties:
-                username: {type: string, const: admin}
-                password: {type: string, minLength: 15, maxLength: 1024, format: password, writeOnly: true}
-                bootstrap_key: {type: string, pattern: '^[A-Za-z0-9_-]{43}$', writeOnly: true}
-      responses:
-        '204': {description: Conta criada e sessão emitida}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '403': {$ref: '#/components/responses/Forbidden'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '429': {$ref: '#/components/responses/RateLimited'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /auth/local/login:
-    post:
-      operationId: loginLocalAdministrator
-      summary: Autenticar a conta administrativa local no perfil dev
-      description: Exige um Origin igual ao da aplicação.
+      summary: Criar a primeira conta administrativa local
+      description: No chart com banco integrado, requer o listener HTTPS local de configuração e seu Origin. O perfil de laboratório legado com banco externo usa a chave de instalação configurada pelo operador.
       security: []
       requestBody:
         required: true
@@ -680,6 +657,31 @@ paths:
               required: [username, password]
               properties:
                 username: {type: string, const: admin}
+                password: {type: string, minLength: 15, maxLength: 1024, format: password, writeOnly: true}
+                bootstrap_key: {type: string, pattern: '^[A-Za-z0-9_-]{43}$', writeOnly: true}
+      responses:
+        '204': {description: Conta criada. O listener de configuração remete o utilizador à URL da aplicação para entrar.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /auth/local/login:
+    post:
+      operationId: loginLocalAccount
+      summary: Autenticar uma conta local
+      description: Exige um Origin igual ao da aplicação.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: {type: string, minLength: 3, maxLength: 64}
                 password: {type: string, minLength: 1, maxLength: 1024, format: password, writeOnly: true}
       responses:
         '204': {description: Sessão emitida}
@@ -722,7 +724,7 @@ paths:
   /api/v1/admin/users/{user}/auditor:
     put:
       operationId: setUserAuditorRole
-      summary: Atribuir ou retirar o papel Auditor de uma conta vinculada
+      summary: Atribuir ou retirar o papel Auditor de uma conta federada
       x-sigilo-roles: [Admin]
       security: [{bffSession: [], csrf: []}]
       parameters:
@@ -748,6 +750,110 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '413': {$ref: '#/components/responses/TooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/users/local:
+    post:
+      operationId: createLocalAccount
+      summary: Criar uma conta local
+      x-sigilo-roles: [Admin]
+      security: [{bffSession: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, display_name, role, password]
+              properties:
+                display_name: {type: string, minLength: 1, maxLength: 100}
+                role: {type: string, enum: [Admin, User, Auditor]}
+                password: {type: string, minLength: 15, maxLength: 1024, format: password, writeOnly: true}
+                username: {type: string, pattern: '^[a-z0-9][a-z0-9._-]{2,63}$'}
+      responses:
+        '204': {description: Conta atualizada}
+        '409': {description: Nome de utilizador em uso ou operação que retiraria o acesso administrativo}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/users/local/{user}:
+    parameters:
+      - name: user
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    put:
+      operationId: editLocalAccount
+      summary: Editar uma conta local e definir a sua senha
+      x-sigilo-roles: [Admin]
+      security: [{bffSession: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [display_name, role, password]
+              properties:
+                display_name: {type: string, minLength: 1, maxLength: 100}
+                role: {type: string, enum: [Admin, User, Auditor]}
+                password: {type: string, minLength: 15, maxLength: 1024, format: password, writeOnly: true}
+      responses:
+        '204': {description: Conta atualizada}
+        '409': {description: Nome de utilizador em uso ou operação que retiraria o acesso administrativo}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: removeLocalAccount
+      summary: Remover uma conta local e preservar seu histórico
+      x-sigilo-roles: [Admin]
+      security: [{bffSession: [], csrf: []}]
+      responses:
+        '204': {description: Conta atualizada}
+        '409': {description: Nome de utilizador em uso ou operação que retiraria o acesso administrativo}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/admin/users/local/{user}/status:
+    parameters:
+      - name: user
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    put:
+      operationId: setLocalAccountStatus
+      summary: Ativar ou desativar uma conta local
+      x-sigilo-roles: [Admin]
+      security: [{bffSession: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled: {type: boolean}
+      responses:
+        '204': {description: Conta atualizada}
+        '409': {description: Nome de utilizador em uso ou operação que retiraria o acesso administrativo}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/admin/authentication/providers:
@@ -1104,6 +1210,7 @@ components:
       additionalProperties: false
       required: [id, display_name, provider, enabled, roles, created_at]
       properties:
+        username: {type: string, minLength: 3, maxLength: 64}
         id: {$ref: '#/components/schemas/UUID'}
         display_name: {type: string, maxLength: 160}
         provider: {$ref: '#/components/schemas/ProviderId'}
@@ -1270,7 +1377,7 @@ components:
         revoked_at: {type: string, format: date-time}
     AuditEventType:
       type: string
-      enum: [secret.created, secret.consume_authorized, secret.revoked, secret.expired, auth.login_succeeded, auth.login_failed, auth.denied, auth.logout, auth.provider_enabled, auth.provider_disabled, auth.provider_test_succeeded, auth.provider_created, auth.provider_updated, auth.provider_deleted, policy.updated, iam.updated, iam.auditor_granted, iam.auditor_revoked, token.created, token.revoked, recovery.invalidate]
+      enum: [secret.created, secret.consume_authorized, secret.revoked, secret.expired, auth.login_succeeded, auth.login_failed, auth.denied, auth.logout, auth.provider_enabled, auth.provider_disabled, auth.provider_test_succeeded, auth.provider_created, auth.provider_updated, auth.provider_deleted, policy.updated, iam.updated, iam.auditor_granted, iam.auditor_revoked, iam.local_created, iam.local_updated, iam.local_disabled, iam.local_enabled, iam.local_removed, token.created, token.revoked, recovery.invalidate]
     AuditEvent:
       type: object
       additionalProperties: false

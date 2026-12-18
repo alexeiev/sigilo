@@ -44,7 +44,7 @@ type PATOptions struct {
 }
 
 func (s *Service) maxPATSeconds() int {
-	if s.bootstrapKey != nil {
+	if s.localEnabled() {
 		return maxDevPATSeconds
 	}
 	return maxStandardPATSeconds

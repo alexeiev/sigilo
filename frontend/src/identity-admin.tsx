@@ -7,11 +7,6 @@ import './identity-admin.css';
 
 const english = navigator.language.toLowerCase().startsWith('en');
 const copy = english ? {
-  bootstrap: 'Set up the local administrator',
-  bootstrapKey: 'Installation key',
-  bootstrapHint: 'Use the installation key supplied by the OpenShift operator and select a password of at least 15 characters.',
-  password: 'Password', failed: 'Could not sign in with those credentials.',
-  installFailed: 'Setup failed. Check the key and password, or reload if the account was already created.',
   help: 'Test and enable provider profiles prepared by the OpenShift operator.',
   empty: 'No federated providers have been prepared.',
   label: 'Sign-in label', issuer: 'Issuer', client: 'Client ID', callback: 'Callback URL',
@@ -20,11 +15,6 @@ const copy = english ? {
   testOK: 'Provider sign-in verified. You can now enable it.', testError: 'The provider sign-in test failed.',
   conflict: 'Test this provider with its current configuration before enabling it.',
 } : {
-  bootstrap: 'Configurar administrador local',
-  bootstrapKey: 'Chave de instalação',
-  bootstrapHint: 'Use a chave de instalação fornecida pelo operador do OpenShift e escolha uma senha de pelo menos 15 caracteres.',
-  password: 'Senha', failed: 'Não foi possível entrar com essas credenciais.',
-  installFailed: 'A configuração falhou. Confira a chave e a senha ou recarregue se a conta já tiver sido criada.',
   help: 'Teste e habilite os perfis preparados pelo operador do OpenShift.',
   empty: 'Nenhum provedor federado foi preparado.',
   label: 'Nome no login', issuer: 'Emissor', client: 'ID do cliente', callback: 'URL de callback',
@@ -33,65 +23,6 @@ const copy = english ? {
   testOK: 'Login verificado. O provedor pode ser habilitado.', testError: 'O teste de login do provedor falhou.',
   conflict: 'Teste o provedor com a configuração atual antes de habilitá-lo.',
 };
-
-export function LocalAdminLogin({bootstrap}: {bootstrap: boolean}) {
-  const [expanded, setExpanded] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [busy, setBusy] = useState(false);
-  const password = useRef<HTMLInputElement>(null);
-  const key = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const clear = () => {
-      if (password.current) password.current.value = '';
-      if (key.current) key.current.value = '';
-    };
-    addEventListener('pagehide', clear);
-    return () => removeEventListener('pagehide', clear);
-  }, []);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || !password.current) return;
-    const input = {
-      username: 'admin', password: password.current.value,
-      ...(bootstrap ? {bootstrap_key: key.current?.value ?? ''} : {}),
-    };
-    password.current.value = '';
-    if (key.current) key.current.value = '';
-    setBusy(true);
-    setProblem('');
-    try {
-      await api('/auth/local/' + (bootstrap ? 'bootstrap' : 'login'), {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input),
-      });
-      location.assign(bootstrap ? '/admin/authentication' : '/');
-    } catch (error) {
-      setProblem(code(error) === 429 || code(error) >= 500 ? msg.unavailable : bootstrap ? copy.installFailed : copy.failed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <div className="sigilo-local-signin">
-    <Button variant="secondary" aria-expanded={expanded} aria-controls={expanded ? 'local-signin' : undefined}
-      onClick={() => {setExpanded(!expanded); setProblem('');}}>
-      {bootstrap ? copy.bootstrap : msg.localAdmin}
-    </Button>
-    {expanded && <Form id="local-signin" onSubmit={event => void submit(event)}>
-      {bootstrap && <p>{copy.bootstrapHint}</p>}
-      <input type="hidden" name="username" value="admin" autoComplete="username" />
-      {bootstrap && <FormGroup label={copy.bootstrapKey} fieldId="installation-key" isRequired>
-        <TextInput id="installation-key" ref={key} type="password" autoComplete="off" maxLength={128} required isDisabled={busy} />
-      </FormGroup>}
-      <FormGroup label={copy.password} fieldId="admin-password" isRequired>
-        <TextInput id="admin-password" ref={password} type="password" minLength={bootstrap ? 15 : undefined}
-          autoComplete={bootstrap ? 'new-password' : 'current-password'} maxLength={1024} required isDisabled={busy} />
-      </FormGroup>
-      <Status message={problem} error />
-      <Button type="submit" isDisabled={busy}>{busy ? msg.busy : bootstrap ? copy.bootstrap : msg.login}</Button>
-    </Form>}
-  </div>;
-}
 
 const route = '/api/v1/admin/authentication/providers';
 type Profile = Provider & {

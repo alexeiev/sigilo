@@ -6,6 +6,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd -P)
 tmp=$(mktemp -d /tmp/sigilo-platform.XXXXXX)
 cluster="sigilo-g4-$(printf '%s' "${tmp##*.}" | tr '[:upper:]' '[:lower:]')"
 cleanup_platform() {
+  if [[ -n ${account_forward_pid:-} ]]; then kill "$account_forward_pid" 2>/dev/null || true; fi
   if [[ -n ${emulation_labels_pid:-} ]]; then kill "$emulation_labels_pid" 2>/dev/null || true; fi
   kind delete cluster --name "$cluster" >/dev/null 2>&1 || true
   find "$tmp" -depth -delete
@@ -373,13 +374,25 @@ if [[ $(kube get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}') !
   ) &
   emulation_labels_pid=$!
 fi
+# The runtime test needs the candidate migration. Keep the published defaults
+# in the package and in the rendered-manifest checks above.
+app_repository=docker.io/library/sigilo-platform-candidate
+app_tag="$app_repository:$cluster"
+docker build --build-arg SIGILO_VERSION=dev -f "$root/containers/Containerfile" -t "$app_tag" "$root"
+docker save "$app_tag" -o "$tmp/candidate.tar"
+app_digest=$(tar -xOf "$tmp/candidate.tar" index.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["manifests"][0]["digest"])')
+docker exec -i "$cluster-control-plane" ctr -n k8s.io images import --digests - < "$tmp/candidate.tar"
+docker exec "$cluster-control-plane" ctr -n k8s.io images tag "$app_tag" "$app_repository@$app_digest"
+docker image rm "$app_tag" >/dev/null
+
 database_host=sigilo-postgres.sigilo-postgres-test.svc
 kube create namespace sigilo-postgres-test
 kube -n sigilo-postgres-test label namespace sigilo-postgres-test pod-security.kubernetes.io/enforce=restricted
 db_kube() { kube -n sigilo-postgres-test "$@"; }
 install_sigilo() {
   helm upgrade --install sigilo "${package[0]}" --kubeconfig "$tmp/kubeconfig" --namespace sigilo-postgres-test \
-    --create-namespace --set global.host=sigilo.test,application.replicas=1 --wait --wait-for-jobs "$@"
+    --create-namespace --set global.host=sigilo.test,application.replicas=1 \
+    --set "images.app.repository=$app_repository,images.app.digest=$app_digest" --wait --wait-for-jobs "$@"
 }
 show_install_state() {
   db_kube get pods,job
@@ -400,11 +413,11 @@ if query_database disable 'SELECT 1' >"$tmp/postgres-plaintext.log" 2>&1; then
 fi
 grep -q 'no encryption' "$tmp/postgres-plaintext.log"
 generation=$(query_database verify-full 'SELECT generation FROM control.system_state')
-credentials=$(db_kube get secret sigilo-postgres-auth sigilo-dev-admin-bootstrap -o jsonpath='{.items[*].data}' | shasum -a 256)
+credentials=$(db_kube get secret sigilo-postgres-auth sigilo-dev-provider-encryption -o jsonpath='{.items[*].data}' | shasum -a 256)
 query_database verify-full 'CREATE TABLE chart_test (id integer PRIMARY KEY); INSERT INTO chart_test VALUES (1);'
 if ! install_sigilo --timeout 5m; then show_install_state; exit 1; fi
 test "$(query_database verify-full 'SELECT generation FROM control.system_state')" = "$generation"
-test "$(db_kube get secret sigilo-postgres-auth sigilo-dev-admin-bootstrap -o jsonpath='{.items[*].data}' | shasum -a 256)" = "$credentials"
+test "$(db_kube get secret sigilo-postgres-auth sigilo-dev-provider-encryption -o jsonpath='{.items[*].data}' | shasum -a 256)" = "$credentials"
 test "$(query_database verify-full 'SELECT count(*) FROM chart_test')" = 1
 
 lease_name=sigilo-db-lease
@@ -487,6 +500,15 @@ wait_for_new_lease ""
 wait_for_apps
 test -z "$(db_kube get configmap "$lease_name" -o 'jsonpath={.data.approved-started}')"
 test "$(audit_row)" = 1
+db_kube get secret sigilo-gateway-files -o jsonpath='{.data.core-ca\.crt}' | base64 -d > "$tmp/accounts-ca.crt"
+db_kube port-forward deployment/sigilo-gateway 9444:9444 :8443 > "$tmp/accounts-forward.log" 2>&1 &
+account_forward_pid=$!
+for _ in {1..30}; do
+  accounts_port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9][0-9]*\) -> 8443$/\1/p' "$tmp/accounts-forward.log")
+  if [[ -n "$accounts_port" ]] && curl --silent --fail --cacert "$tmp/accounts-ca.crt" https://localhost:9444/ >/dev/null; then break; fi
+  sleep 1
+done
+python3 "$root/tests/local/local-accounts.py" "$tmp/accounts-ca.crt" "$accounts_port"
 helm uninstall sigilo --kubeconfig "$tmp/kubeconfig" --namespace sigilo-postgres-test
 db_kube get pvc postgres-data-sigilo-postgres-0
 printf 'Instalação e upgrade num comando, TLS verificado e primário recuperado com fencing.\n'

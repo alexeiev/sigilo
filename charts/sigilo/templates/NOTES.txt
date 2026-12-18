@@ -8,12 +8,11 @@ oc -n {{ .Release.Namespace }} get route {{ .Release.Name }}-gateway
 
 {{- if .Values.postgres.enabled }}
 
-Abra https://{{ include "sigilo.host" . }} e configure o administrador local.
-A chave de ativação está no Secret {{ .Values.development.identityAdministration.bootstrapSecret }},
-chave "key", no namespace {{ .Release.Namespace }}. Consulte o README para aceder a ela.
-{{- if not .Values.bootstrap.gatewayTLSSecret }}
+Para criar a primeira conta de administrador, encaminhe a porta de configuração:
+kubectl -n {{ .Release.Namespace }} port-forward deployment/{{ .Release.Name }}-gateway 9444:9444
 
-Para TLS de borda gerado pelo chart, a CA está no Secret {{ .Values.security.secrets.gateway }},
-chave "core-ca.crt". Confie nessa CA no navegador de teste ou forneça bootstrap.gatewayTLSSecret.
-{{- end }}
+Abra https://localhost:9444, escolha a senha e depois entre em https://{{ include "sigilo.host" . }}.
+
+Para confiar na configuração local e no TLS de borda do chart, a CA está no Secret {{ .Values.security.secrets.gateway }},
+chave "core-ca.crt". Confie nessa CA no navegador de teste.
 {{- end }}

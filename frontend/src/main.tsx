@@ -8,7 +8,8 @@ import {SecretList} from './secret-list';
 import {useConsumptionNotices} from './consumption-notices';
 import {StatisticsPanel} from './statistics';
 import {Dashboard, type LinkStatus} from './dashboard';
-import {IdentityAdmin, LocalAdminLogin} from './identity-admin';
+import {IdentityAdmin} from './identity-admin';
+import {LocalLogin} from './local-login';
 import {UserAdmin} from './user-admin';
 import {APITokenDialog} from './api-token';
 import {SigiloctlGuide} from './sigiloctl-guide';
@@ -188,9 +189,12 @@ function Home() {
   }
 
   if (!principal) {
-    const local = !loading && providers?.find(provider => provider.kind === 'local');
+    const local = loading ? undefined : providers?.find(provider => provider.kind === 'local');
+    if (local?.setup_url && (local.bootstrap || location.origin === local.setup_url)) {
+      return <SignIn providers={[]} problem={problem} setup={<LocalLogin provider={local} />} />;
+    }
     return <SignIn providers={loading ? null : providers} problem={problem}
-      local={local ? <LocalAdminLogin bootstrap={Boolean(local.bootstrap)} /> : undefined} />;
+      local={local ? <LocalLogin provider={local} /> : undefined} />;
   }
 
   const canViewStatistics = principal.roles.some(role => role === 'Admin' || role === 'Auditor');
@@ -217,7 +221,7 @@ function Home() {
       onSwitchAccount={() => void logout()} /> : <Status message={msg.noListAccess} />)}
     {path === '/statistics' && (canViewStatistics ? <StatisticsPanel /> : <Status message={msg.noDashboardAccess} />)}
     {path === '/docs/api' && <SigiloctlGuide />}
-    {path === '/admin/users' && (canManageIdentity ? <UserAdmin providers={providers ?? []} /> : <Status message={msg.notAllowed} />)}
+    {path === '/admin/users' && (canManageIdentity ? <UserAdmin providers={providers ?? []} currentUser={principal.id} /> : <Status message={msg.notAllowed} />)}
     {path === '/admin/authentication' && (canManageIdentity ? <IdentityAdmin /> : <Status message={msg.noDashboardAccess} />)}
     {path === '/secrets/new' && !loading && !policy && <Status message={msg.notAllowed} />}
     {path === '/secrets/new' && policy && <div className="sigilo-send">

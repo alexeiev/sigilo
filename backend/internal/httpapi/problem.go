@@ -36,6 +36,8 @@ func WriteError(w http.ResponseWriter, err error) {
 		status, code = http.StatusUnauthorized, "invalid_credentials"
 	case errors.Is(err, auth.ErrProvider), errors.Is(err, auth.ErrNotFound):
 		status, code = http.StatusNotFound, "not_found"
+	case errors.Is(err, auth.ErrAccountConflict):
+		status, code = http.StatusConflict, "account_conflict"
 	case errors.Is(err, auth.ErrStale):
 		status, code = http.StatusPreconditionFailed, "stale_version"
 	case errors.Is(err, auth.ErrPrecondition):
