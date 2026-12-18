@@ -176,8 +176,8 @@ for (const workload of workloads) {
   assert.equal(spec.securityContext.fsGroup, 1001);
   const container = spec.containers[0];
   const expectedImage = workload.kind === 'StatefulSet'
-    ? 'docker.io/ceievfa/sigilo-valkey@sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2'
-    : 'docker.io/ceievfa/sigilo@sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60';
+    ? 'docker.io/ceievfa/sigilo-valkey@sha256:9fba95df7322a0066b5df1887055bf38423d392d0b2c4df5819ea87717de19ae'
+    : 'docker.io/ceievfa/sigilo@sha256:4210a266c5646abf11be0cb00d31656dc05fa24287c0cd7a5730991114c44db7';
   assert.equal(container.image, expectedImage);
   assert.equal(container.securityContext.readOnlyRootFilesystem, true);
   if (workload.kind === 'StatefulSet') {
@@ -363,8 +363,8 @@ if [[ $(kube get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}') !
   fi
   # Kubelet periodically restores the physical architecture label.
   for image in \
-    docker.io/ceievfa/sigilo@sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60 \
-    docker.io/ceievfa/sigilo-valkey@sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2; do
+    docker.io/ceievfa/sigilo@sha256:4210a266c5646abf11be0cb00d31656dc05fa24287c0cd7a5730991114c44db7 \
+    docker.io/ceievfa/sigilo-valkey@sha256:9fba95df7322a0066b5df1887055bf38423d392d0b2c4df5819ea87717de19ae; do
     docker exec "$cluster-control-plane" ctr -n k8s.io images pull --platform linux/amd64 "$image" >/dev/null
   done
   # The emulated test node still reports ARM64 in status. Kubelet refreshes
