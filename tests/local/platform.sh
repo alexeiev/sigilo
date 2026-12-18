@@ -501,14 +501,17 @@ wait_for_apps
 test -z "$(db_kube get configmap "$lease_name" -o 'jsonpath={.data.approved-started}')"
 test "$(audit_row)" = 1
 db_kube get secret sigilo-gateway-files -o jsonpath='{.data.core-ca\.crt}' | base64 -d > "$tmp/accounts-ca.crt"
-db_kube port-forward deployment/sigilo-gateway 9444:9444 :8443 > "$tmp/accounts-forward.log" 2>&1 &
+db_kube port-forward --address 127.0.0.1 deployment/sigilo-gateway :9444 :8443 > "$tmp/accounts-forward.log" 2>&1 &
 account_forward_pid=$!
 for _ in {1..30}; do
   accounts_port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9][0-9]*\) -> 8443$/\1/p' "$tmp/accounts-forward.log")
-  if [[ -n "$accounts_port" ]] && curl --silent --fail --cacert "$tmp/accounts-ca.crt" https://localhost:9444/ >/dev/null; then break; fi
+  setup_port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9][0-9]*\) -> 9444$/\1/p' "$tmp/accounts-forward.log")
+  if [[ -n "$accounts_port" && -n "$setup_port" ]] && curl --silent --fail --cacert "$tmp/accounts-ca.crt" \
+      --connect-to "localhost:9444:127.0.0.1:$setup_port" https://localhost:9444/ >/dev/null; then break; fi
   sleep 1
 done
-python3 "$root/tests/local/local-accounts.py" "$tmp/accounts-ca.crt" "$accounts_port"
+if [[ -z "$accounts_port" || -z "$setup_port" ]]; then cat "$tmp/accounts-forward.log" >&2; exit 1; fi
+python3 "$root/tests/local/local-accounts.py" "$tmp/accounts-ca.crt" "$accounts_port" "$setup_port"
 helm uninstall sigilo --kubeconfig "$tmp/kubeconfig" --namespace sigilo-postgres-test
 db_kube get pvc postgres-data-sigilo-postgres-0
 printf 'Instalação e upgrade num comando, TLS verificado e primário recuperado com fencing.\n'

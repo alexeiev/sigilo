@@ -9,7 +9,7 @@ import ssl
 import sys
 from urllib.parse import urlsplit
 
-ca, public_port = sys.argv[1:3]
+ca, public_port, setup_port = sys.argv[1:4]
 context = ssl.create_default_context(cafile=ca)
 public = 'https://sigilo.test'
 setup = 'https://localhost:9444'
@@ -25,7 +25,7 @@ class Browser:
 
     def request(self, method, path, body=None, origin=public, headers=None):
         host = urlsplit(origin).hostname
-        port = 9444 if host == 'localhost' else int(public_port)
+        port = int(setup_port if host == 'localhost' else public_port)
         client = http.client.HTTPSConnection(host, context=context, timeout=7)
         client._create_connection = lambda _, timeout, *args: socket.create_connection(('127.0.0.1', port), timeout)
         headers = dict(headers or {})
