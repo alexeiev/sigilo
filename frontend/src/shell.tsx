@@ -336,9 +336,10 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
   const main = useRef<HTMLElement>(null);
   const languageControl = useRef<HTMLDivElement>(null);
   const firstLanguageOption = useRef<HTMLButtonElement>(null);
+  const focusLanguageOption = useRef(false);
 
   useEffect(() => {
-    if (panel === 'language') firstLanguageOption.current?.focus();
+    if (panel === 'language' && focusLanguageOption.current) firstLanguageOption.current?.focus();
     function closeOutside(event: PointerEvent) {
       const container = panel === 'language' ? languageControl : tools;
       if (event.target instanceof Node && !container.current?.contains(event.target)) setPanel(null);
@@ -433,6 +434,7 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
               aria-expanded={panel === 'language'} aria-controls={panel === 'language' ? 'sigilo-language' : undefined}
               onClick={event => {
                 trigger.current = event.currentTarget as HTMLButtonElement;
+                focusLanguageOption.current = event.detail === 0;
                 setPanel(panel === 'language' ? null : 'language');
               }}><span className="sigilo-language-code">{currentLanguage.code}</span></Button>
             {panel === 'language' && <div className="sigilo-popover sigilo-language-popover" id="sigilo-language"
@@ -441,10 +443,10 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
                 const {code, label} = languageOptions[option];
                 return <button type="button" className="sigilo-language-option" key={option}
                   ref={index === 0 ? firstLanguageOption : undefined} aria-pressed={option === language}
-                  onClick={() => {
+                  onClick={event => {
                     selectLanguage(option);
                     setPanel(null);
-                    trigger.current?.focus();
+                    if (event.detail === 0) trigger.current?.focus();
                   }}>
                   <span className="sigilo-language-code" aria-hidden="true">{code}</span>
                   <span lang={option}>{label}</span>
