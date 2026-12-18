@@ -45,7 +45,7 @@ go build -mod=readonly -trimpath -o ./sigiloctl ./backend/cmd/sigiloctl
 export SIGILO_ORIGIN=https://sigilo.example.org
 ```
 
-Substitua a origem pela da sua instância, sem barra final. Se ela usar uma CA privada, defina `SIGILO_CA_FILE` com o caminho do certificado PEM confiável.
+Defina a URL HTTPS da instância, sem caminho nem barra final. Use `-u` ou `--url` depois do comando para substituir `SIGILO_ORIGIN` naquela execução. `--origin` continua a funcionar como alias. Se a instância usar uma CA privada, defina `SIGILO_CA_FILE` com o caminho do certificado PEM confiável.
 
 No menu **Conta → Copiar token**, selecione apenas as permissões necessárias. Para criar, consultar e revogar seus links, os escopos são `secrets:create`, `secrets:read` e `secrets:revoke`. Em um terminal privado, leia o token sem eco e digite o segredo quando a CLI pedir.
 
@@ -74,6 +74,22 @@ set -o pipefail
 LER_SEGREDO | ./sigiloctl create --pipe-output | ENVIAR_LINK
 LER_LINK | ./sigiloctl consume --pipe-output | USAR_SEGREDO
 ```
+
+No Ansible, execute o `sigiloctl` no host que disponibiliza o binário e a CA, por exemplo no próprio Execution Environment com `connection: local`. Passe o segredo por `stdin` e obtenha o link em `sigilo_created.stdout`. Aplique `no_log: true` também à tarefa que recebe o link para envio.
+
+```yaml
+- name: Create a one-time Sigilo link
+  ansible.builtin.command:
+    argv: [sigiloctl, create, --url, "{{ sigilo_url }}", --expire, 30m, --pipe-output]
+    stdin: "{{ sigilo_secret }}"
+    stdin_add_newline: false
+  environment:
+    SIGILO_TOKEN: "{{ sigilo_token }}"
+  register: sigilo_created
+  no_log: true
+```
+
+Para destinatários sem conta, acrescente `--public` a `argv` se a instância permitir links públicos.
 
 Execute cada linha no contexto da respectiva pessoa. A CLI cria links autenticados por padrão. O token pessoal de gestão (PAT) **não autoriza o consumo**. Um link autenticado exige um destinatário humano autorizado e um token de acesso do provedor para a API com `secrets:consume`, quando disponível. Para um link público, consuma sem credencial. Evite repetição automática de criação e consumo.
 

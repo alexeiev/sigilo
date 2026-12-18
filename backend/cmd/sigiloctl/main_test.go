@@ -77,7 +77,7 @@ func TestMetadataOmitsUnknownFields(t *testing.T) {
 
 func TestShortOptionsShareLongValues(t *testing.T) {
 	flags := flag.NewFlagSet("create", flag.ContinueOnError)
-	origin := flags.String("origin", "", "")
+	origin := flags.String("url", "", "")
 	token := flags.String("token", "", "")
 	secret := flags.String("secret", "", "")
 	public := flags.Bool("public", false, "")
@@ -96,14 +96,14 @@ func TestShortOptionsShareLongValues(t *testing.T) {
 func TestHelpAndVersionCommands(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
-		want string
+		want []string
 	}{
-		{[]string{"-v"}, "sigiloctl " + version},
-		{[]string{"--version"}, "sigiloctl " + version},
-		{[]string{"--help"}, "-u, --origin"},
-		{[]string{"help", "create"}, "-s, --secret"},
-		{[]string{"get", "--help"}, "Usage: sigiloctl get [options] ID"},
-		{[]string{"list", "-h"}, "-n, --limit"},
+		{[]string{"-v"}, []string{"sigiloctl " + version}},
+		{[]string{"--version"}, []string{"sigiloctl " + version}},
+		{[]string{"--help"}, []string{"sigiloctl — Share secrets", "Author: Alexeiev Farias de Araújo", "-u, --url URL", "--origin URL", "SIGILO_ORIGIN"}},
+		{[]string{"help", "create"}, []string{"-s, --secret TEXT", "-e, --expire DURATION", "-u, --url URL", "ansible.builtin.command"}},
+		{[]string{"get", "--help"}, []string{"Usage: sigiloctl get [options] ID"}},
+		{[]string{"list", "-h"}, []string{"-n, --limit COUNT", "-S, --status STATE"}},
 	} {
 		output, err := os.CreateTemp(t.TempDir(), "output")
 		if err != nil {
@@ -116,8 +116,13 @@ func TestHelpAndVersionCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, err := os.ReadFile(output.Name())
-		if err != nil || !strings.Contains(string(body), tc.want) {
-			t.Fatalf("%v: missing expected help or version", tc.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(string(body), want) {
+				t.Errorf("%v: missing %q", tc.args, want)
+			}
 		}
 	}
 }
@@ -172,5 +177,33 @@ func TestListStatusAndPaginationQuery(t *testing.T) {
 	test(nil, "limit=25")
 	if err := run(context.Background(), []string{"list", "-S", "invalid"}, nil, nil); err == nil {
 		t.Fatal("invalid status accepted")
+	}
+}
+
+func TestURLAliasesOverrideEnvironment(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"created":2}`))
+	}))
+	defer server.Close()
+	t.Setenv("SIGILO_ORIGIN", "invalid-origin")
+	t.Setenv("SIGILO_TOKEN", "synthetic")
+	t.Setenv("SIGILO_CA_FILE", serverCA(t, server))
+	output, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	for _, args := range [][]string{
+		{"-u", server.URL},
+		{"--url", server.URL},
+		{"--origin", server.URL},
+		{"--origin", "invalid-origin", "--url", server.URL},
+	} {
+		if err := run(context.Background(), append([]string{"summary"}, args...), nil, output); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if err := run(context.Background(), []string{"summary", "--url", server.URL + "/s"}, nil, output); err == nil {
+		t.Fatal("accepted a URL containing a path")
 	}
 }

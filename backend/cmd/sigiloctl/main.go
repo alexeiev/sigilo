@@ -65,10 +65,11 @@ func run(ctx context.Context, args []string, input, output *os.File) error {
 
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	origin := flags.String("origin", os.Getenv("SIGILO_ORIGIN"), "HTTPS origin (or SIGILO_ORIGIN)")
-	caFile := flags.String("ca-file", os.Getenv("SIGILO_CA_FILE"), "trusted CA bundle (or SIGILO_CA_FILE)")
-	bearerFile := flags.String("bearer-file", "", "private bearer credential file (or SIGILO_BEARER_FILE)")
-	token := flags.String("token", "", "bearer credential (or SIGILO_TOKEN)")
+	origin := flags.String("url", os.Getenv("SIGILO_ORIGIN"), "`URL` of the Sigilo server (HTTPS, no path or trailing slash; defaults to SIGILO_ORIGIN)")
+	flags.Var(flags.Lookup("url").Value, "origin", "Sigilo `URL`, alias for --url")
+	caFile := flags.String("ca-file", os.Getenv("SIGILO_CA_FILE"), "`FILE` containing the trusted CA in PEM format (or SIGILO_CA_FILE)")
+	bearerFile := flags.String("bearer-file", "", "private `FILE` containing the bearer credential (or SIGILO_BEARER_FILE)")
+	token := flags.String("token", "", "bearer credential `TOKEN` (or SIGILO_TOKEN)")
 	var pipeOutput, public, showLink, jsonOutput bool
 	var secret, cursor, expire, status string
 	var limit int
@@ -77,15 +78,15 @@ func run(ctx context.Context, args []string, input, output *os.File) error {
 		flags.BoolVar(&public, "public", false, "create a public link")
 		flags.BoolVar(&showLink, "show-link", false, "allow the result on an interactive terminal")
 		flags.BoolVar(&jsonOutput, "json", false, "include link, ID and expiration")
-		flags.StringVar(&expire, "expire", "", "link lifetime, e.g. 30m or 2h (server default if omitted)")
-		flags.StringVar(&secret, "secret", "", "secret text (default: stdin or hidden prompt)")
+		flags.StringVar(&expire, "expire", "", "`DURATION` for which the link is valid (e.g. 30m or 2h, otherwise the server default)")
+		flags.StringVar(&secret, "secret", "", "secret `TEXT` (defaults to stdin or a hidden prompt)")
 		fallthrough
 	case "consume":
 		flags.BoolVar(&pipeOutput, "pipe-output", false, "allow the result on a protected output pipe")
 	case "list":
-		flags.IntVar(&limit, "limit", 25, "page size (1–100)")
-		flags.StringVar(&cursor, "cursor", "", "cursor from the previous page using the same options")
-		flags.StringVar(&status, "status", "", "filter by active, consumed, expired, revoked or unviewed")
+		flags.IntVar(&limit, "limit", 25, "`COUNT` of links per page (1–100, default 25)")
+		flags.StringVar(&cursor, "cursor", "", "`CURSOR` from the previous page using the same options")
+		flags.StringVar(&status, "status", "", "filter by `STATE`: active, consumed, expired, revoked or unviewed")
 	}
 	short := addShortOptions(flags)
 	flags.Usage = func() { printCommandHelp(flags, short) }
@@ -120,7 +121,7 @@ func run(ctx context.Context, args []string, input, output *os.File) error {
 		return errors.New("use -S or --status with active, consumed, expired, revoked or unviewed")
 	}
 	if !validOrigin(*origin) {
-		return errors.New("set -u, --origin or SIGILO_ORIGIN to the exact HTTPS origin")
+		return errors.New("set -u, --url, --origin or SIGILO_ORIGIN to the Sigilo HTTPS URL without a path or trailing slash")
 	}
 
 	var suppliedSecret, suppliedExpire bool
