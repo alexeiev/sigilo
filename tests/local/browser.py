@@ -243,7 +243,10 @@ with (directory / 'webdriver.log').open('wb') as log:
         goto(link)
         wait_for(lambda: js('return location.pathname === "/s" && !location.hash && document.querySelector("main button") !== null;'),
                  'Recipient did not strip the fragment and render an explicit reveal action')
-        assert js('return Object.keys(localStorage).every(key => key === "sigilo-theme") && sessionStorage.length === 0;')
+        assert js('''return Object.entries(localStorage).every(([key, value]) =>
+            (key === "sigilo-theme" && ["dark", "light"].includes(value)) ||
+            (key === "sigilo-language" && ["en", "pt-BR"].includes(value))
+        ) && sessionStorage.length === 0;''')
         if identities:
             first_tab = command('GET', session+'/window')
             command('POST', session+'/window/new', {'type': 'tab'})
