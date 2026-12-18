@@ -29,8 +29,8 @@ A publicação exige os testes, a verificação de credenciais, a validação da
 
    ```sh
    git fetch origin main --tags
-   git tag -a v1.0.0 origin/main -m "Sigilo v1.0.0"
-   git push origin refs/tags/v1.0.0
+   git tag -a v1.1.0 origin/main -m "Sigilo v1.1.0"
+   git push origin refs/tags/v1.1.0
    ```
 
 3. A CI verifica o formato da tag e se o commit pertence ao histórico de `origin/main`. Só uma nova tag de versão pode criar uma GitHub Release. A CI repete os testes e o build, extrai os binários da imagem testada e confere as plataformas, os hashes e a versão do executável Linux AMD64.
@@ -48,7 +48,7 @@ Na mesma pasta, guarde o executável da sua plataforma, `sigiloctl-sha256.txt` e
 (
   set -euo pipefail
   repo=alexeiev/sigilo
-  versao=v1.0.0
+  versao=v1.1.0
   arquivo=sigiloctl-linux-arm64
   cosign verify-blob --bundle sigiloctl-sha256.sigstore.json \
     --certificate-identity "https://github.com/$repo/.github/workflows/ci.yml@refs/tags/$versao" \
@@ -91,7 +91,7 @@ O portal mostra o comando com `-k` para facilitar os testes com CA privada. Ness
 
 ## Publicar o chart
 
-O chart e a aplicação têm versões independentes. A tag da aplicação `v1.0.0` identifica as imagens já assinadas. A próxima versão proposta do chart é `0.3.0`, com a tag `chart-v0.3.0`. A tag do chart não atualiza as imagens no Docker Hub, a tag `latest` ou o GitHub Release da aplicação.
+O chart e a aplicação têm versões independentes. A tag da aplicação `v1.1.0` identifica as imagens já assinadas. A versão `0.3.0` do chart usa estas imagens, com a tag `chart-v0.3.0`. A tag do chart não atualiza as imagens no Docker Hub, a tag `latest` ou o GitHub Release da aplicação.
 
 1. Em uma branch de trabalho, revise `Chart.yaml`, `values.yaml`, a anotação `artifacthub.io/images`, o README, a licença e as expectativas do teste de plataforma. Use os digests assinados do Sigilo e Valkey da versão declarada em `appVersion`. O PostgreSQL opcional usa uma imagem oficial fixada por digest. Confira a versão e o checksum do subchart no repositório de origem quando atualizar a dependência. Execute `make test-platform` e `ah lint --kind helm --path charts`. Promova por PR para `dev` e depois para `main`.
 2. Confira o artefato `helm-chart` da CI, incluindo `SHA256SUMS`. Inspecione os arquivos do pacote, pois poderão ficar acessíveis sem autenticação. Verifique a permissão de escrita do workflow no pacote `alexeiev/charts/sigilo` se este já existir. A publicação usa o `GITHUB_TOKEN` temporário com `packages: write` somente no job de distribuição. A assinatura usa OIDC.
