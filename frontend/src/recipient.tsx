@@ -16,6 +16,7 @@ function Recipient() {
   pendingLink = null;
   const initialPresent = useRef(credential.current !== null);
   const [signIn, setSignIn] = useState(false);
+  const [blocked, setBlocked] = useState<'anonymous' | 'unavailable'>();
   const [providers, setProviders] = useState<Provider[] | null>(null);
   const [selectedProvider, setSelectedProvider] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -33,6 +34,7 @@ function Recipient() {
       credential.current = null;
       setSelectedProvider(undefined);
       setSignIn(false);
+      setBlocked(undefined);
       if (revealedField.current) revealedField.current.value = '';
       setRevealed(null);
       setProblem('');
@@ -76,10 +78,15 @@ function Recipient() {
       if (!leaving.current) setRevealed(plaintext);
     } catch (err) {
       if (leaving.current) return;
-      if (anonymous && !resume && code(err) === 404) {
-        setSignIn(true);
+      if (code(err) === 404) {
+        // The API deliberately returns the same 404 for an anonymous protected link
+        // and for an unavailable link. Let the recipient decide whether to sign in.
+        const canSignIn = anonymous && !resume;
+        if (!canSignIn) credential.current = null;
+        setBlocked(canSignIn ? 'anonymous' : 'unavailable');
       } else {
         credential.current = null;
+        setBlocked(undefined);
         setProblem(msg.revealFailed);
       }
     } finally {
@@ -154,7 +161,7 @@ function Recipient() {
     </header>
     <section className="sigilo-recipient-card" aria-labelledby="recipient-title">
       <Title id="recipient-title" headingLevel="h2" size="2xl">
-        {revealed !== null ? msg.revealedTitle : msg.recipientTitle}
+        {revealed !== null ? msg.revealedTitle : blocked ? msg.linkUnavailableTitle : msg.recipientTitle}
       </Title>
       <Status message={problem} error />
       <Status message={notice} />
@@ -164,6 +171,12 @@ function Recipient() {
           <TextArea ref={revealedField} aria-label={msg.secret} rows={6} value={revealed} readOnly autoComplete="off" spellCheck={false} />
           <Button className="sigilo-recipient-primary" onClick={() => { void navigator.clipboard.writeText(revealed)
             .then(() => setNotice(msg.copied)).catch(() => setProblem(msg.clipboardFailed)); }}>{msg.copy}</Button>
+        </>
+      ) : blocked ? (
+        <>
+          <Content component="p" role="status">{blocked === 'anonymous' ? msg.linkUnavailableAnonymous : msg.linkUnavailable}</Content>
+          {blocked === 'anonymous' && <Button variant="secondary" className="sigilo-recipient-signin"
+            onClick={() => setSignIn(true)}>{msg.signInToReveal}</Button>}
         </>
       ) : (
         <>

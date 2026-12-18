@@ -249,6 +249,9 @@ with (directory / 'webdriver.log').open('wb') as log:
         first_tab = command('GET', session+'/window')
         assert js('return !document.querySelector("main nav a");')
         click('.sigilo-recipient-primary')
+        wait_for(lambda: element('.sigilo-recipient-signin'), 'The anonymous reveal did not explain the optional sign-in')
+        assert js('return !document.querySelector(".sigilo-signin") && document.querySelector("[role=status]").textContent.includes("already used");')
+        click('.sigilo-recipient-signin')
         wait_for(lambda: element('.sigilo-signin-options a[href="/auth/login-recipient/kc"]'), 'Recipient reveal did not offer sign-in')
         assert js('return Array.from(document.querySelectorAll(".sigilo-signin-options a")).every(a => a.target === "_blank" && a.rel.includes("noopener") && a.rel.includes("noreferrer") && !a.hash && !a.search);')
         click('.sigilo-signin-options a[href="/auth/login-recipient/kc"]')
@@ -275,8 +278,14 @@ with (directory / 'webdriver.log').open('wb') as log:
         wait_for(lambda: js('return !location.hash && !document.querySelector("textarea") && document.querySelector("main button") !== null;'),
                  'Reopening the link did not discard the previous view')
         click('main button')
-        wait_for(lambda: js('return document.querySelector("[role=alert]") !== null && !document.querySelector("textarea");'),
+        wait_for(lambda: js('return document.querySelector("#recipient-title").textContent === "Could not open the link" && !document.querySelector("textarea");'),
                  'A repeated reveal did not reach the unavailable state')
+        assert js('return !document.querySelector(".sigilo-signin, .sigilo-recipient-signin, .sigilo-recipient-primary");')
+        command('DELETE', session+'/cookie')
+        goto(link)
+        click('.sigilo-recipient-primary')
+        wait_for(lambda: element('.sigilo-recipient-signin'), 'An anonymous replay did not show the unavailable message')
+        assert js('return !document.querySelector(".sigilo-signin, textarea") && document.querySelector("[role=status]").textContent.includes("already used");')
         if identities:
             print('Firefox dev: rotas, gráfico com dois estados, filtro, tema persistente, navegação recolhida, menu de conta e notificações verificados.')
         print('Firefox: cifra no browser, remoção do fragmento, SSO em aba separada, retoma sem novo clique e recusa de repetição.')
@@ -317,11 +326,12 @@ with (directory / 'webdriver.log').open('wb') as log:
             wait_for(lambda: js('return location.href === arguments[0] && !document.querySelector("textarea");', public_path),
                      'Public content survived reload')
             click('main button')
-            wait_for(lambda: js('return Boolean(document.querySelector(".sigilo-signin")) && !document.querySelector("textarea");'),
-                     'Repeated public reveal did not reach the generic sign-in state')
+            wait_for(lambda: element('.sigilo-recipient-signin'), 'Repeated public reveal did not show the unavailable message')
+            assert js('return !document.querySelector(".sigilo-signin, textarea") && document.querySelector("[role=status]").textContent.includes("already used");')
+            click('.sigilo-recipient-signin')
             click('.sigilo-signin-card button')
-            wait_for(lambda: element('.sigilo-recipient-primary'), 'Cancel did not return to the original page')
-            assert js('return !document.querySelector("main nav a, textarea");')
+            wait_for(lambda: element('.sigilo-recipient-signin'), 'Cancel did not return to the unavailable message')
+            assert js('return !document.querySelector("main nav a, textarea, .sigilo-recipient-primary");')
             print('Firefox dev: criação requer sessão, destinatário anónimo revela uma única vez e HEAD preserva o link.')
 
         if os.environ.get('SIGILO_TEST_G4') == '1':
