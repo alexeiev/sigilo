@@ -2,9 +2,9 @@
 
 O Sigilo partilha segredos por links temporários de uso único. O navegador ou o `sigiloctl` cifra o conteúdo. Quem recebe o link pode revelar o segredo uma vez, com autenticação quando exigida pelo remetente.
 
-O chart **0.3.0** instala a aplicação **1.0.0** em nós **Linux AMD64**. Inclui a interface web e a API no Gateway, o serviço de segredos e dois Valkeys isolados, um para envelopes cifrados e outro para sessões. Os Valkeys usam memória. O PostgreSQL guarda metadados, estados e auditoria. O chart pode instalar um PostgreSQL dedicado ou ligar-se a um primário existente.
+O chart **0.3.0** instala a aplicação **1.1.0** em nós **Linux AMD64**. Inclui a interface web e a API no Gateway, o serviço de segredos e dois Valkeys isolados, um para envelopes cifrados e outro para sessões. Os Valkeys usam memória. O PostgreSQL guarda metadados, estados e auditoria. O chart pode instalar um PostgreSQL dedicado ou ligar-se a um primário existente.
 
-Escolha [kind para testes](#kind-para-testes), [OpenShift](#openshift) ou [Kubernetes](#kubernetes). Os exemplos usam a release e o namespace `sigilo`. Para testar a proposta 0.3.0 a partir deste checkout, substitua `oci://ghcr.io/alexeiev/charts/sigilo --version 0.3.0` nos comandos por `./charts/sigilo` e execute-os na raiz do repositório. Guarde o YAML da plataforma com o nome indicado e acrescente apenas os ajustes do seu ambiente. Consulte os [valores do chart](#valores-do-chart) para escolher esses ajustes.
+Escolha [kind para testes](#kind-para-testes), [OpenShift](#openshift) ou [Kubernetes](#kubernetes). Os exemplos usam a release e o namespace `sigilo`. Para instalar a partir deste checkout, substitua `oci://ghcr.io/alexeiev/charts/sigilo --version 0.3.0` nos comandos por `./charts/sigilo` e execute-os na raiz do repositório. Guarde o YAML da plataforma com o nome indicado e acrescente apenas os ajustes do seu ambiente. Consulte os [valores do chart](#valores-do-chart) para escolher esses ajustes.
 
 ## Instalar com o PostgreSQL integrado
 
@@ -62,12 +62,12 @@ Defina `postgres.enabled: false`. O chart usa os Secrets e a lease da instalaç�
 
 | Item | Como configurar |
 | --- | --- |
-| Esquema e contas | Execute `/opt/sigilo/bin/migrate` da imagem do Sigilo com `SIGILO_MIGRATION_DSN_FILE` a apontar para o DSN do proprietário do banco. Aplique os [grants do Gateway e do núcleo](https://github.com/alexeiev/sigilo/tree/v1.0.0/backend/db) a duas contas distintas. Os DSNs de execução usam essas contas com `sslmode=verify-full` e a CA montada nos Secrets. |
+| Esquema e contas | Execute `/opt/sigilo/bin/migrate` da imagem do Sigilo com `SIGILO_MIGRATION_DSN_FILE` a apontar para o DSN do proprietário do banco. Aplique os [grants do Gateway e do núcleo](https://github.com/alexeiev/sigilo/tree/v1.1.0/backend/db) a duas contas distintas. Os DSNs de execução usam essas contas com `sslmode=verify-full` e a CA montada nos Secrets. |
 | Política e acessos | Inicialize a geração e a política ativa em `control.system_state`, `control.policy_versions` e `control.policy_current`. Cadastre os utilizadores autorizados pelo identificador do provedor, emissor e subject. Atribua as capacidades necessárias, como `create` e `recipient`. |
 | Provedor de identidade | Configure um cliente dedicado por provedor. Para Keycloak, use OIDC Authorization Code com PKCE S256 e registe o callback exato `https://<host>/auth/callback/<id>`. |
 | Lease operacional | Uma autoridade externa emite `lease.json` no ConfigMap `sigilo-active-lease`. Use a `generation` do banco, `primary_started_at` igual ao início do primário e `not_after` futuro, com validade de até 15 minutos. Sincronize os relógios e coordene a renovação com a substituição controlada dos pods do núcleo e do Gateway. |
 
-O [ensaio local de referência](https://github.com/alexeiev/sigilo/blob/v1.0.0/tests/local/run-core.sh) mostra como inicializar a geração e a política num banco descartável.
+O [ensaio local de referência](https://github.com/alexeiev/sigilo/blob/v1.1.0/tests/local/run-core.sh) mostra como inicializar a geração e a política num banco descartável.
 
 #### Secrets e certificados do modo externo
 
@@ -80,7 +80,7 @@ Crie quatro Secrets distintos no namespace da release. O Helm referencia os nome
 | `sigilo-payload-files` | `server.crt`, `server.key`, `client-ca.crt` e `users.acl` para o Valkey de envelopes. |
 | `sigilo-sessions-files` | `server.crt`, `server.key`, `client-ca.crt` e `users.acl` para o Valkey de sessões, com credenciais próprias. |
 
-Em passthrough, o certificado do Gateway cobre o host que os utilizadores abrem. Os certificados internos cobrem os nomes `sigilo-core.sigilo.svc`, `sigilo-payload.sigilo.svc` e `sigilo-sessions.sigilo.svc` para os nomes de exemplo. Inclua a URI `spiffe://sigilo.test/gateway` no certificado cliente que o Gateway usa para se ligar ao núcleo. Os dois Valkeys exigem TLS mútuo e senha. Use ACLs distintas e restritas a cada serviço. Os [testes do núcleo](https://github.com/alexeiev/sigilo/blob/v1.0.0/tests/local/smoke.sh) e de [autenticação](https://github.com/alexeiev/sigilo/blob/v1.0.0/tests/local/run-auth.sh) mostram as ACLs usadas em laboratório.
+Em passthrough, o certificado do Gateway cobre o host que os utilizadores abrem. Os certificados internos cobrem os nomes `sigilo-core.sigilo.svc`, `sigilo-payload.sigilo.svc` e `sigilo-sessions.sigilo.svc` para os nomes de exemplo. Inclua a URI `spiffe://sigilo.test/gateway` no certificado cliente que o Gateway usa para se ligar ao núcleo. Os dois Valkeys exigem TLS mútuo e senha. Use ACLs distintas e restritas a cada serviço. Os [testes do núcleo](https://github.com/alexeiev/sigilo/blob/v1.1.0/tests/local/smoke.sh) e de [autenticação](https://github.com/alexeiev/sigilo/blob/v1.1.0/tests/local/run-auth.sh) mostram as ACLs usadas em laboratório.
 
 Exemplo de `auth.json` para Keycloak, com o callback `https://<host>/auth/callback/keycloak`.
 
@@ -242,9 +242,9 @@ Consulte os defaults do pacote instalado com `helm show values oci://ghcr.io/ale
 | `global.host` | `""` | FQDN público, sem esquema, porta ou caminho. OpenShift aceita nome curto e usa o nome da release se vazio. Kubernetes sem exposição usa `<release>-gateway.<namespace>.svc` quando vazio. |
 | `global.appsDomain` | `""` | Só no OpenShift. Define o domínio para nomes curtos e evita a consulta ao cluster. Um FQDN em `global.host` tem precedência. |
 | `images.app.repository` | `docker.io/ceievfa/sigilo` | Repositório da imagem do Gateway e do núcleo. |
-| `images.app.digest` | `sha256:bf38cb20b528587f49537e365c1615d8fcff3ad8cdeaf770eb7a8a52917cad60` | Digest assinado da imagem Sigilo 1.0.0 para Linux AMD64. Use digest completo ao apontar para outra imagem aprovada. |
+| `images.app.digest` | `sha256:4210a266c5646abf11be0cb00d31656dc05fa24287c0cd7a5730991114c44db7` | Digest assinado da imagem Sigilo 1.1.0 para Linux AMD64. Use digest completo ao apontar para outra imagem aprovada. |
 | `images.valkey.repository` | `docker.io/ceievfa/sigilo-valkey` | Repositório da imagem dos dois Valkeys. |
-| `images.valkey.digest` | `sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2` | Digest assinado da imagem Valkey incluída no release. |
+| `images.valkey.digest` | `sha256:9fba95df7322a0066b5df1887055bf38423d392d0b2c4df5819ea87717de19ae` | Digest assinado da imagem Valkey incluída no release. |
 | `application.replicas` | `2` | Número de réplicas **por** Deployment do Gateway e do núcleo. Para teste em kind, pode usar `1`. Cada Valkey tem uma réplica fixa. |
 | `application.pdb.enabled` | `true` | Cria um PDB por Deployment quando há mais de uma réplica, com `minAvailable: 1`. Use `false` em Single Node OpenShift. |
 | `application.resources.requests.cpu` | `100m` | CPU reservada por contêiner do Gateway e do núcleo. |
