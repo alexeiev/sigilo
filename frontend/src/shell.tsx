@@ -2,12 +2,13 @@ import '@patternfly/react-core/dist/styles/base.css';
 import './shell.css';
 import {Button, Content, Title} from '@patternfly/react-core';
 import {
-  BarsIcon, BellIcon, ChartPieIcon, CheckCircleIcon, ChevronDownIcon, CodeIcon, KeyIcon, SignOutAltIcon, ExclamationCircleIcon, ListIcon, LockIcon,
+  BarsIcon, BellIcon, ChartPieIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, CodeIcon, KeyIcon, SignOutAltIcon, ExclamationCircleIcon, ListIcon, LockIcon,
   GithubIcon, LinkedinInIcon, MoonIcon, PlusIcon, SunIcon, TachometerAltIcon, UserIcon, UsersIcon,
 } from '@patternfly/react-icons';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import type {Provider} from './api';
+import {LanguageProvider, useLanguage, type Language} from './language';
 
 const messages = {
   'pt-BR': {
@@ -24,6 +25,7 @@ const messages = {
     lightTheme: 'Usar tema claro',
     darkTheme: 'Usar tema escuro',
     account: 'Conta',
+    language: 'Idioma',
     notifications: 'Notificações',
     linkConsumedNotice: 'Um link seu foi consumido.',
     allSecrets: 'Todos os segredos',
@@ -136,6 +138,7 @@ const messages = {
     lightTheme: 'Use light theme',
     darkTheme: 'Use dark theme',
     account: 'Account',
+    language: 'Language',
     notifications: 'Notifications',
     linkConsumedNotice: 'One of your links was consumed.',
     allSecrets: 'All secrets',
@@ -236,18 +239,27 @@ const messages = {
   },
 };
 
-const language = navigator.language.toLowerCase().startsWith('en') ? 'en' : 'pt-BR';
-export const msg = messages[language];
+export type Message = keyof typeof messages.en;
+
+export function useMessages() {
+  return messages[useLanguage().language];
+}
+
+const languages: readonly Language[] = ['en', 'pt-BR'];
+const languageOptions = {
+  en: {code: 'EN', label: 'English'},
+  'pt-BR': {code: 'PT', label: 'Português'},
+};
 
 const pages = [
-  {path: '/', label: msg.overview, Icon: TachometerAltIcon},
-  {path: '/secrets/new', label: msg.newSecret, Icon: PlusIcon},
-  {path: '/secrets', label: msg.mySecrets, Icon: ListIcon},
-  {path: '/secrets/all', label: msg.allSecrets, Icon: ListIcon},
-  {path: '/docs/api', label: msg.sigiloctlGuide, Icon: CodeIcon},
-  {path: '/statistics', label: msg.statisticsTitle, Icon: ChartPieIcon},
-  {path: '/admin/users', label: msg.userAdmin, Icon: UsersIcon},
-  {path: '/admin/authentication', label: msg.identityAdmin, Icon: LockIcon},
+  {path: '/', label: 'overview', Icon: TachometerAltIcon},
+  {path: '/secrets/new', label: 'newSecret', Icon: PlusIcon},
+  {path: '/secrets', label: 'mySecrets', Icon: ListIcon},
+  {path: '/secrets/all', label: 'allSecrets', Icon: ListIcon},
+  {path: '/docs/api', label: 'sigiloctlGuide', Icon: CodeIcon},
+  {path: '/statistics', label: 'statisticsTitle', Icon: ChartPieIcon},
+  {path: '/admin/users', label: 'userAdmin', Icon: UsersIcon},
+  {path: '/admin/authentication', label: 'identityAdmin', Icon: LockIcon},
 ] as const;
 
 export type WorkspacePath = typeof pages[number]['path'];
@@ -271,18 +283,18 @@ function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
 }
 
-export function providerName({id, kind, label}: Provider): string {
+export function providerName({id, kind, label}: Provider, msg: ReturnType<typeof useMessages>): string {
   return label || (kind === 'local' ? msg.localAdmin : kind === 'openshift' ? msg.openshift
     : kind === 'ibm' ? msg.ibm : kind === 'keycloak' ? msg.keycloak : id);
 }
 
-export type Notification = Readonly<{id: number | string; text: string; kind: 'success' | 'error'; time: Date}>;
-const notificationTime = new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit'});
+export type Notification = Readonly<{id: number | string; message: Message; kind: 'success' | 'error'; time: Date}>;
 
 const buildVersion = import.meta.env.VITE_SIGILO_VERSION || 'dev';
 const displayVersion = /^[a-f0-9]{40}$/.test(buildVersion) ? buildVersion.slice(0, 12) : buildVersion;
 
 function WorkspaceFooter() {
+  const msg = useMessages();
   return (
     <footer className="sigilo-workspace-footer">
       <div className="sigilo-footer-content">
@@ -312,16 +324,29 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
   onLogout: () => void; canCreate: boolean; canViewStatistics: boolean; canManageIdentity: boolean;
   notifications: readonly Notification[]; onClearNotifications: () => void; onOpenToken: () => void;
 }) {
+  const msg = useMessages();
+  const {language, selectLanguage} = useLanguage();
+  const currentLanguage = languageOptions[language];
+  const notificationTime = new Intl.DateTimeFormat(language, {hour: '2-digit', minute: '2-digit'});
   const [collapsed, setCollapsed] = useState(false);
   const [theme, setTheme] = useState(savedTheme);
-  const [panel, setPanel] = useState<'account' | 'notifications' | null>(null);
+  const [panel, setPanel] = useState<'account' | 'notifications' | 'language' | null>(null);
   const tools = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLElement>(null);
+  const languageControl = useRef<HTMLDivElement>(null);
+  const firstLanguageOption = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (panel === 'language') firstLanguageOption.current?.focus();
     function closeOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !tools.current?.contains(event.target)) setPanel(null);
+      const container = panel === 'language' ? languageControl : tools;
+      if (event.target instanceof Node && !container.current?.contains(event.target)) setPanel(null);
+    }
+    function closeLanguageOnFocusOutside(event: FocusEvent) {
+      if (panel === 'language' && event.target instanceof Node && !languageControl.current?.contains(event.target)) {
+        setPanel(null);
+      }
     }
     function escape(event: KeyboardEvent) {
       if (event.key === 'Escape' && panel) {
@@ -331,9 +356,11 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
     }
     document.addEventListener('pointerdown', closeOutside);
     document.addEventListener('keydown', escape);
+    document.addEventListener('focusin', closeLanguageOnFocusOutside);
     return () => {
       document.removeEventListener('pointerdown', closeOutside);
       document.removeEventListener('keydown', escape);
+      document.removeEventListener('focusin', closeLanguageOnFocusOutside);
     };
   }, [panel]);
 
@@ -346,7 +373,7 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
 
   const navLabel = collapsed ? msg.expandNavigation : msg.collapseNavigation;
   const themeLabel = theme === 'dark' ? msg.lightTheme : msg.darkTheme;
-  const title = pages.find(page => page.path === path)?.label ?? msg.overview;
+  const title = msg[pages.find(page => page.path === path)?.label ?? 'overview'];
 
   return (
     <div className={collapsed ? 'sigilo-workspace sigilo-collapsed' : 'sigilo-workspace'}>
@@ -380,7 +407,7 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
                     {item.kind === 'error' ? <ExclamationCircleIcon /> : <CheckCircleIcon />}
                   </span>
                   <div>
-                    <strong>{item.text}</strong>
+                    <strong>{msg[item.message]}</strong>
                     <time dateTime={item.time.toISOString()}>{notificationTime.format(item.time)}</time>
                   </div>
                 </li>)}</ul>
@@ -400,6 +427,32 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
             }} />}
           <Button className="sigilo-tool" variant="plain" icon={theme === 'dark' ? <SunIcon /> : <MoonIcon />}
             title={themeLabel} aria-label={themeLabel} onClick={changeTheme} />
+          <div className="sigilo-toolbar-item" ref={languageControl}>
+            <Button className="sigilo-tool sigilo-language" variant="plain"
+              title={msg.language} aria-label={`${msg.language} · ${currentLanguage.label}`}
+              aria-expanded={panel === 'language'} aria-controls={panel === 'language' ? 'sigilo-language' : undefined}
+              onClick={event => {
+                trigger.current = event.currentTarget as HTMLButtonElement;
+                setPanel(panel === 'language' ? null : 'language');
+              }}><span className="sigilo-language-code">{currentLanguage.code}</span></Button>
+            {panel === 'language' && <div className="sigilo-popover sigilo-language-popover" id="sigilo-language"
+              role="group" aria-label={msg.language}>
+              {languages.map((option, index) => {
+                const {code, label} = languageOptions[option];
+                return <button type="button" className="sigilo-language-option" key={option}
+                  ref={index === 0 ? firstLanguageOption : undefined} aria-pressed={option === language}
+                  onClick={() => {
+                    selectLanguage(option);
+                    setPanel(null);
+                    trigger.current?.focus();
+                  }}>
+                  <span className="sigilo-language-code" aria-hidden="true">{code}</span>
+                  <span lang={option}>{label}</span>
+                  {option === language && <CheckIcon aria-hidden="true" />}
+                </button>;
+              })}
+            </div>}
+          </div>
           <div className="sigilo-toolbar-item">
             <Button className="sigilo-account" variant="plain" aria-label={`${msg.account}: ${account}`}
               aria-expanded={panel === 'account'} aria-controls={panel === 'account' ? 'sigilo-account' : undefined}
@@ -437,14 +490,14 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
             || ((page.path === '/admin/users' || page.path === '/admin/authentication') && canManageIdentity),
           ).map(({path: target, label, Icon}) => (
             <a key={target} className={target === path ? 'sigilo-current' : undefined} href={target}
-              aria-current={target === path ? 'page' : undefined} aria-label={label} title={collapsed ? label : undefined}
+              aria-current={target === path ? 'page' : undefined} aria-label={msg[label]} title={collapsed ? msg[label] : undefined}
               onClick={event => {
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 onNavigate(target);
                 main.current?.focus();
               }}>
-              <Icon aria-hidden="true" /><span>{label}</span>
+              <Icon aria-hidden="true" /><span>{msg[label]}</span>
             </a>
           ))}
         </nav>
@@ -459,16 +512,16 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
 }
 
 export function mount(children: ReactNode) {
-  document.documentElement.lang = language;
   applyTheme(savedTheme());
   const root = document.getElementById('root');
-  if (root) createRoot(root).render(children);
+  if (root) createRoot(root).render(<LanguageProvider>{children}</LanguageProvider>);
 }
 
 export function LoginOptions({providers, onSeparateLogin}: {
   providers: readonly Provider[];
   onSeparateLogin?: (provider: string) => void;
 }) {
+  const msg = useMessages();
   const federated = providers.filter(provider => provider.kind !== 'local');
   if (federated.length === 0) return null;
   return (
@@ -488,7 +541,7 @@ export function LoginOptions({providers, onSeparateLogin}: {
             onSeparateLogin(provider.id);
           } : undefined}
         >
-          {providerName(provider)}
+          {providerName(provider, msg)}
         </Button>
       ))}
     </nav>

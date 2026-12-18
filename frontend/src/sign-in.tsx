@@ -1,7 +1,7 @@
 import {Button, Title} from '@patternfly/react-core';
 import type {ReactNode} from 'react';
 import type {Provider} from './api';
-import {LoginOptions, msg, Status} from './shell';
+import {LoginOptions, useMessages, Status} from './shell';
 import './sign-in.css';
 
 export function SignIn({providers, problem, local, setup, continuation}: {
@@ -11,6 +11,7 @@ export function SignIn({providers, problem, local, setup, continuation}: {
   setup?: ReactNode;
   continuation?: {waiting: boolean; select: (provider: string) => void; cancel: () => void};
 }) {
+  const msg = useMessages();
   return (
     <main className="sigilo-signin pf-v6-theme-dark" aria-labelledby="access-title">
       <div className="sigilo-signin-layout">
