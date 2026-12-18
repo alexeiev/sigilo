@@ -208,6 +208,20 @@ jobs:
           cosign-release: v3.1.6
       - name: Carregar as imagens verificadas
         run: docker load -i images.tar
+      - name: Obter notas da versão
+        if: github.ref_type == 'tag'
+        working-directory: cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_REF_NAME" > changelog.md
+          awk -v heading="## ${GITHUB_REF_NAME#v}" '
+            $0 == heading { section = 1; next }
+            section && /^## / { exit }
+            section { print }
+          ' changelog.md > notes.md
+          test -s notes.md
       - name: Assinar o manifesto do sigiloctl
         if: github.ref_type == 'tag'
         working-directory: cli
@@ -297,8 +311,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c sigiloctl-sha256.txt
+          printf '\n## Imagens assinadas\n\n' >> notes.md
+          cat images.md >> notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --latest=${{ needs.publish.outputs.latest }} --title "Sigilo $GITHUB_REF_NAME" --generate-notes --notes-file images.md \
+            --verify-tag --latest=${{ needs.publish.outputs.latest }} --title "Sigilo $GITHUB_REF_NAME" --generate-notes --notes-file notes.md \
             sigiloctl-linux-amd64 sigiloctl-linux-arm64 sigiloctl-darwin-arm64 \
             sigiloctl-sha256.txt sigiloctl-sha256.sigstore.json
 

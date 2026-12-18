@@ -114,6 +114,15 @@ with (directory / 'webdriver.log').open('wb') as log:
         wait_for(lambda: element('#link-state'), 'Authenticated dashboard unavailable')
         assert js('return Boolean(document.querySelector(".sigilo-navigation") && document.querySelector(".sigilo-toolbar"));')
         assert js('return !document.querySelector("#secret");')
+        for locale, option, title in [('pt-BR', 'last-child', 'Visão geral'), ('en', 'first-child', 'Overview')]:
+            click('.sigilo-language')
+            click(f'.sigilo-language-option:{option}')
+            wait_for(lambda: js('return document.documentElement.lang === arguments[0];', locale), 'Language did not change')
+            assert js('return document.querySelector("#sigilo-title").textContent === arguments[0];', title)
+            assert js('return !document.querySelector(".sigilo-language:focus-visible, .sigilo-language-popover");')
+        goto(origin+'/')
+        wait_for(lambda: element('#link-state'), 'Dashboard did not reload')
+        assert js('return localStorage.getItem("sigilo-language") === "en";')
         if identities:
             assert js('return document.querySelector(".sigilo-account").textContent.includes("developer");')
             click('button[aria-label^="Account:"]')
