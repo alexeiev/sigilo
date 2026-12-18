@@ -482,7 +482,7 @@ db_kube rollout status statefulset/sigilo-postgres --timeout=120s
 hold_job="sigilo-restore-hold-$SECONDS"
 db_kube create job --from=cronjob/sigilo-lease "$hold_job"
 db_kube wait --for=condition=failed "job/$hold_job" --timeout=75s
-db_kube logs "job/$hold_job" -c snapshot | rg 'manual restore hold'
+db_kube logs "job/$hold_job" -c snapshot | grep -F 'manual restore hold'
 test "$(lease_start)" = ""
 test "$(db_kube get deploy sigilo-gateway -o 'jsonpath={.status.conditions[?(@.type=="Available")].status}')" = False
 # Clearing the hold alone must not issue a lease, even with a matching checkpoint.
@@ -490,7 +490,7 @@ db_kube patch configmap "$lease_name" --type=merge -p '{"data":{"hold":"false"}}
 unapproved_job="sigilo-restore-unapproved-$SECONDS"
 db_kube create job --from=cronjob/sigilo-lease "$unapproved_job"
 db_kube wait --for=condition=failed "job/$unapproved_job" --timeout=75s
-db_kube logs "job/$unapproved_job" -c publish | rg 'requires fresh approval'
+db_kube logs "job/$unapproved_job" -c publish | grep -F 'requires fresh approval'
 test "$(lease_start)" = ""
 
 primary=$(query_database verify-full 'SELECT pg_postmaster_start_time()')
