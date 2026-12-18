@@ -3,7 +3,7 @@ import './shell.css';
 import {Button, Content, Title} from '@patternfly/react-core';
 import {
   BarsIcon, BellIcon, ChartPieIcon, CheckCircleIcon, ChevronDownIcon, CodeIcon, KeyIcon, SignOutAltIcon, ExclamationCircleIcon, ListIcon, LockIcon,
-  MoonIcon, PlusIcon, SunIcon, TachometerAltIcon, UserIcon, UsersIcon,
+  GithubIcon, LinkedinInIcon, MoonIcon, PlusIcon, SunIcon, TachometerAltIcon, UserIcon, UsersIcon,
 } from '@patternfly/react-icons';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -13,6 +13,12 @@ const messages = {
   'pt-BR': {
     login: 'Entrar',
     workspace: 'Área de trabalho',
+    footerTagline: 'Links de visualização única',
+    footerVersion: 'Versão do Sigilo',
+    footerProject: 'Projeto',
+    footerProjectLink: 'Projeto Sigilo no GitHub',
+    footerAuthor: 'Autor',
+    footerAuthorLink: 'Autor no LinkedIn',
     expandNavigation: 'Expandir navegação',
     collapseNavigation: 'Recolher navegação',
     lightTheme: 'Usar tema claro',
@@ -115,6 +121,12 @@ const messages = {
   en: {
     login: 'Sign in',
     workspace: 'Workspace',
+    footerTagline: 'One-time secret links',
+    footerVersion: 'Sigilo version',
+    footerProject: 'Project',
+    footerProjectLink: 'Project on GitHub',
+    footerAuthor: 'Author',
+    footerAuthorLink: 'Author on LinkedIn',
     expandNavigation: 'Expand navigation',
     collapseNavigation: 'Collapse navigation',
     lightTheme: 'Use light theme',
@@ -258,6 +270,33 @@ export function providerName({id, kind, label}: Provider): string {
 
 export type Notification = Readonly<{id: number | string; text: string; kind: 'success' | 'error'; time: Date}>;
 const notificationTime = new Intl.DateTimeFormat(undefined, {hour: '2-digit', minute: '2-digit'});
+
+const buildVersion = import.meta.env.VITE_SIGILO_VERSION || 'dev';
+const displayVersion = /^[a-f0-9]{40}$/.test(buildVersion) ? buildVersion.slice(0, 12) : buildVersion;
+
+function WorkspaceFooter() {
+  return (
+    <footer className="sigilo-workspace-footer">
+      <div className="sigilo-footer-content">
+        <div className="sigilo-footer-info">
+          <strong>Sigilo</strong>
+          <span className="sigilo-footer-version" title={`${msg.footerVersion} ${buildVersion}`}>{displayVersion}</span>
+          <span>{msg.footerTagline}</span>
+        </div>
+        <div className="sigilo-footer-links">
+          <a href="https://github.com/alexeiev/sigilo" target="_blank" rel="noopener noreferrer" aria-label={msg.footerProjectLink}>
+            <span className="sigilo-footer-icon" aria-hidden="true"><GithubIcon /></span>
+            {msg.footerProject}
+          </a>
+          <a href="https://pt.linkedin.com/in/alexeievfa" target="_blank" rel="noopener noreferrer" aria-label={msg.footerAuthorLink}>
+            <span className="sigilo-footer-icon sigilo-linkedin-icon" aria-hidden="true"><LinkedinInIcon /></span>
+            {msg.footerAuthor}
+          </a>
+        </div>
+      </div>
+    </footer>
+  );
+}
 
 export function Workspace({children, path, onNavigate, account, accountProvider, onLogout, canCreate, canViewStatistics, canManageIdentity,
   notifications, onClearNotifications, onOpenToken}: {
@@ -406,6 +445,7 @@ export function Workspace({children, path, onNavigate, account, accountProvider,
         <Title headingLevel="h1" size="2xl" id="sigilo-title">{title}</Title>
         {children}
       </main>
+      <WorkspaceFooter />
     </div>
   );
 }

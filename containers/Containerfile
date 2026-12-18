@@ -33,7 +33,8 @@ COPY frontend/.npmrc frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/index.html frontend/s.html frontend/tsconfig.json frontend/vite.config.mjs ./
 COPY frontend/src/ ./src/
-RUN npm run build
+ARG SIGILO_VERSION=dev
+RUN VITE_SIGILO_VERSION="$SIGILO_VERSION" npm run build
 
 FROM registry.access.redhat.com/ubi10/ubi-minimal:10.2@sha256:f0c7b9ae9914fcf183e7c36fc46864903c2d2caf3af327421913ae54b3d29e94
 COPY --from=go /out/ /opt/sigilo/bin/
