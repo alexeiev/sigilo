@@ -143,7 +143,8 @@
       "properties": {
         "gatewayTLSSecret": {"$ref": "#/definitions/optionalName"},
         "adminKey": {"type": "string"},
-        "approvedPrimaryStartedAt": {"type": "string"}
+        "leaseClientImage": {"type": "string", "pattern": "^.+@sha256:[a-f0-9]{64}$"},
+        "leaseAPICIDRs": {"type": "array", "items": {"type": "string"}}
       },
       "required": ["gatewayTLSSecret"]
     },

@@ -91,3 +91,25 @@ secret:
 {{- define "sigilo.dbDSN" -}}
 {{- printf "host=%s port=5432 dbname=sigilo user=%s password=%s sslmode=verify-full sslrootcert=/run/sigilo-postgres-ca/ca.crt connect_timeout=3" (include "sigilo.postgresHost" .root) .user .password -}}
 {{- end -}}
+
+{{- define "sigilo.postgresClaim" -}}
+{{- default (printf "%s-%s-0" .Values.postgres.storage.volumeName (include "sigilo.postgresName" .)) .Values.postgres.storage.persistentVolumeClaimName -}}
+{{- end -}}
+
+{{- define "sigilo.leaseClient" -}}
+- name: {{ .action }}
+  image: {{ .root.Values.bootstrap.leaseClientImage | quote }}
+  command: ["node", "/run/sigilo-bootstrap/lease-publisher.mjs", {{ .action | quote }}]
+  securityContext:
+    {{- include "sigilo.containerSecurity" .root | nindent 4 }}
+    {{- if eq .root.Values.global.platform "kubernetes" }}
+    runAsUser: 1001
+    {{- end }}
+  env:
+    - {name: LEASE_CONFIGMAP, value: {{ .witness | quote }}}
+    - {name: POSTGRES_CLAIM, value: {{ .claim | quote }}}
+  volumeMounts:
+    - {name: bootstrap, mountPath: /run/sigilo-bootstrap, readOnly: true}
+    - {name: work, mountPath: /run/lease-work}
+    - {name: api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+{{- end -}}

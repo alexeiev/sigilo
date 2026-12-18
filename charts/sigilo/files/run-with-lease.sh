@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 candidate=/run/sigilo-lease/candidate
-lease=/run/sigilo-lease/lease.json
+lease=/run/sigilo-lease-runtime/lease.json
 child=
 
 stop_child() {
@@ -17,14 +17,14 @@ stop_child() {
 }
 trap 'stop_child; exit 0' TERM INT
 
-while [ ! -s "$candidate" ]; do sleep 1; done
 while :; do
+    while [ ! -s "$candidate" ] || [ "$(cat "$candidate")" = '{}' ]; do sleep 2; done
     cp "$candidate" "$lease"
     "$@" &
     child=$!
     snapshot=$(sha256sum "$lease")
     while kill -0 "$child" 2>/dev/null; do
-        digest=$(sha256sum "$candidate")
+        digest=$(sha256sum "$candidate" 2>/dev/null || true)
         if [ "${snapshot%% *}" != "${digest%% *}" ]; then
             stop_child
             break

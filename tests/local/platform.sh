@@ -86,8 +86,12 @@ const databaseName = 'sigilo-postgres';
 const database = resource(bundled, 'StatefulSet', databaseName);
 assert.equal(resource(kube, 'StatefulSet', databaseName), undefined);
 assert.equal(resource(kube, 'NetworkPolicy', databaseName+'-sigilo-ingress'), undefined);
-assert.deepEqual(listedImages.sort(), [...new Set(bundled.filter(r => ['Deployment', 'StatefulSet'].includes(r.kind))
-  .map(r => r.spec.template.spec.containers[0].image))].sort());
+const publishedWorkloads = bundled.filter(r => ['Deployment', 'StatefulSet', 'CronJob'].includes(r.kind));
+const renderedImages = publishedWorkloads.flatMap(r => {
+  const pod = (r.kind === 'CronJob' ? r.spec.jobTemplate.spec : r.spec).template.spec;
+  return [...pod.containers, ...(pod.initContainers ?? [])].map(c => c.image);
+});
+assert.deepEqual(listedImages.sort(), [...new Set(renderedImages)].sort());
 assert.equal(resource(bundled, 'Service', databaseName).spec.type, 'ClusterIP');
 assert.equal(resource(bundled, 'ServiceAccount', databaseName).automountServiceAccountToken, false);
 assert.equal(database.spec.replicas, 1);
@@ -95,7 +99,7 @@ assert.deepEqual(database.spec.volumeClaimTemplates[0].spec.resources.requests, 
 assert.deepEqual(database.spec.persistentVolumeClaimRetentionPolicy, {whenDeleted:'Retain', whenScaled:'Retain'});
 const databaseIngress = resource(bundled, 'NetworkPolicy', databaseName+'-sigilo-ingress').spec;
 assert.deepEqual(databaseIngress.podSelector.matchLabels, database.spec.selector.matchLabels);
-assert.deepEqual(databaseIngress.ingress[0].from.map(rule => rule.podSelector.matchLabels['app.kubernetes.io/component']).sort(), ['core','db-init','gateway']);
+assert.deepEqual(databaseIngress.ingress[0].from.map(rule => rule.podSelector.matchLabels['app.kubernetes.io/component']).sort(), ['core','db-init','gateway','lease']);
 for (const name of ['sigilo-core-egress','sigilo-gateway-egress']) {
   const egress = resource(bundled, 'NetworkPolicy', name).spec.egress;
   const external = resource(kube, 'NetworkPolicy', name).spec.egress;
@@ -403,19 +407,86 @@ test "$(query_database verify-full 'SELECT generation FROM control.system_state'
 test "$(db_kube get secret sigilo-postgres-auth sigilo-dev-admin-bootstrap -o jsonpath='{.items[*].data}' | shasum -a 256)" = "$credentials"
 test "$(query_database verify-full 'SELECT count(*) FROM chart_test')" = 1
 
+lease_name=sigilo-db-lease
+lease_start() {
+  db_kube get configmap "$lease_name" -o 'jsonpath={.data.lease\.json}' |
+    python3 -c 'import json,sys; print(json.load(sys.stdin).get("primary_started_at", ""))'
+}
+wait_for_new_lease() {
+  local previous=$1 observed
+  for _ in {1..70}; do
+    observed=$(lease_start)
+    if [[ -n "$observed" && "$observed" != "$previous" ]]; then return 0; fi
+    sleep 2
+  done
+  db_kube logs -l app.kubernetes.io/component=lease --all-containers --prefix --tail=10 >&2
+  return 1
+}
+wait_for_apps() {
+  db_kube wait --for=condition=available deploy/sigilo-core deploy/sigilo-gateway --timeout=120s
+}
+audit_row() {
+  query_database verify-full "SELECT count(*) FROM audit.auth_events WHERE provider_id='chart-lease-test'"
+}
+query_database verify-full "INSERT INTO audit.auth_events(provider_id,event_type) VALUES ('chart-lease-test','auth.login_denied')"
+# Wait for the independent checkpoint to contain the committed audit row.
+for _ in {1..45}; do
+  anchors=$(db_kube get configmap "$lease_name" -o 'jsonpath={.data.checkpoint}' |
+    python3 -c 'import json,sys; print(sum(a["stream"]=="auth" for a in json.load(sys.stdin)["anchors"]))')
+  [[ "$anchors" == 1 ]] && break
+  sleep 2
+done
+test "$anchors" = 1
+
+previous=$(lease_start)
+claim_uid=$(db_kube get pvc postgres-data-sigilo-postgres-0 -o 'jsonpath={.metadata.uid}')
+start=$SECONDS
 db_kube delete pod sigilo-postgres-0 --wait
 db_kube rollout status statefulset/sigilo-postgres --timeout=120s
-# The new primary stays fenced until its exact start time receives explicit approval.
-test -z "$(db_kube exec deploy/sigilo-core -c lease-renew -- sh -ec '
-  psql -XAt "$(cat /run/sigilo-fence/dsn)" -f /run/sigilo-bootstrap/lease.sql
-')"
-primary=$(query_database verify-full 'SELECT pg_postmaster_start_time()')
-if ! install_sigilo --timeout 5m --set-string "bootstrap.approvedPrimaryStartedAt=$primary"; then
-  show_install_state
-  exit 1
-fi
-db_kube rollout status deploy/sigilo-gateway --timeout=60s
+wait_for_new_lease "$previous"
+wait_for_apps
+test "$(db_kube get pvc postgres-data-sigilo-postgres-0 -o 'jsonpath={.metadata.uid}')" = "$claim_uid"
+test "$(audit_row)" = 1
+printf 'Kind: reinício aprovado automaticamente em %ss.\n' "$((SECONDS-start))"
+
+# Restore a real logical backup into the test database under the operator hold.
+db_kube exec sigilo-postgres-0 -c postgres -- sh -ec '
+  PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -Fc -U postgres -d sigilo
+' > "$tmp/database.dump"
+db_kube patch configmap "$lease_name" --type=merge -p '{"data":{"hold":"true","lease.json":"{}"}}'
+for deployment in sigilo-core sigilo-gateway; do
+  db_kube wait --for=condition=available=false "deploy/$deployment" --timeout=120s
+done
+query_database verify-full 'DELETE FROM audit.auth_events; DELETE FROM chart_test;'
+test "$(audit_row)" = 0
+db_kube exec -i sigilo-postgres-0 -c postgres -- sh -ec '
+  PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --clean --if-exists --single-transaction --exit-on-error -U postgres -d sigilo
+' < "$tmp/database.dump"
+test "$(audit_row)" = 1
 test "$(query_database verify-full 'SELECT count(*) FROM chart_test')" = 1
+db_kube delete pod sigilo-postgres-0 --wait
+db_kube rollout status statefulset/sigilo-postgres --timeout=120s
+hold_job="sigilo-restore-hold-$SECONDS"
+db_kube create job --from=cronjob/sigilo-lease "$hold_job"
+db_kube wait --for=condition=failed "job/$hold_job" --timeout=75s
+db_kube logs "job/$hold_job" -c snapshot | rg 'manual restore hold'
+test "$(lease_start)" = ""
+test "$(db_kube get deploy sigilo-gateway -o 'jsonpath={.status.conditions[?(@.type=="Available")].status}')" = False
+# Clearing the hold alone must not issue a lease, even with a matching checkpoint.
+db_kube patch configmap "$lease_name" --type=merge -p '{"data":{"hold":"false"}}'
+unapproved_job="sigilo-restore-unapproved-$SECONDS"
+db_kube create job --from=cronjob/sigilo-lease "$unapproved_job"
+db_kube wait --for=condition=failed "job/$unapproved_job" --timeout=75s
+db_kube logs "job/$unapproved_job" -c publish | rg 'requires fresh approval'
+test "$(lease_start)" = ""
+
+primary=$(query_database verify-full 'SELECT pg_postmaster_start_time()')
+approval=$(python3 -c 'import json,sys; print(json.dumps({"data":{"hold":"false","approved-started":sys.argv[1]}}))' "$primary")
+db_kube patch configmap "$lease_name" --type=merge -p "$approval"
+wait_for_new_lease ""
+wait_for_apps
+test -z "$(db_kube get configmap "$lease_name" -o 'jsonpath={.data.approved-started}')"
+test "$(audit_row)" = 1
 helm uninstall sigilo --kubeconfig "$tmp/kubeconfig" --namespace sigilo-postgres-test
 db_kube get pvc postgres-data-sigilo-postgres-0
 printf 'Instalação e upgrade num comando, TLS verificado e primário recuperado com fencing.\n'

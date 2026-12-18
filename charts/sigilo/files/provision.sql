@@ -13,4 +13,5 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = input.role)
 ALTER DATABASE sigilo OWNER TO sigilo_schema;
 REVOKE ALL ON DATABASE sigilo FROM PUBLIC;
 GRANT CONNECT ON DATABASE sigilo TO sigilo_gateway, sigilo_lifecycle, sigilo_lease;
+GRANT EXECUTE ON FUNCTION pg_control_system(), pg_control_checkpoint() TO sigilo_lease;
 COMMIT;

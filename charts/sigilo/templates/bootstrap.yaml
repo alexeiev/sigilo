@@ -2,7 +2,7 @@
 {{- $app := printf "%s@%s" .Values.images.app.repository .Values.images.app.digest }}
 {{- $postgres := include "sigilo.postgresImage" . }}
 {{- $revision := printf "%s-db-init-%d" .Release.Name .Release.Revision }}
-{{- $claim := default (printf "%s-%s-0" .Values.postgres.storage.volumeName (include "sigilo.postgresName" .)) .Values.postgres.storage.persistentVolumeClaimName }}
+{{- $claim := include "sigilo.postgresClaim" . }}
 {{- $existingClaim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $claim }}
 {{- $allowInitialize := and .Release.IsInstall (or (ne .Values.postgres.storage.persistentVolumeClaimName "") (not $existingClaim)) }}
 
@@ -94,7 +94,6 @@ spec:
             {{- end }}
           env:
             - {name: ALLOW_INITIALIZE, value: {{ $allowInitialize | ternary "true" "false" | quote }}}
-            - {name: APPROVED_PRIMARY, value: {{ .Values.bootstrap.approvedPrimaryStartedAt | quote }}}
             - name: EXPECTED_GENERATION
               valueFrom:
                 secretKeyRef: {name: {{ .Release.Name }}-db-bootstrap, key: generation}

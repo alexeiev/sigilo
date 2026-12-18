@@ -51,6 +51,8 @@ spec:
             matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "core") | nindent 14 }}
         - podSelector:
             matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "db-init") | nindent 14 }}
+        - podSelector:
+            matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "lease") | nindent 14 }}
       ports:
         - {protocol: TCP, port: 5432}
 {{- end }}

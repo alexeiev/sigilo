@@ -108,7 +108,8 @@ bootstrap:
   # Secret TLS opcional para a URL pública. Vazio usa o certificado da CA interna.
   gatewayTLSSecret: ""
   adminKey: "" # opcional, token base64url aleatório de 32 bytes para ativação no navegador
-  approvedPrimaryStartedAt: "" # preenchido apenas após validar o estado do primário recuperado
+  leaseClientImage: docker.io/library/node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+  leaseAPICIDRs: [] # vazio usa o Service kubernetes e os respetivos EndpointSlices
 
 # Limites maxmemory, em MiB. Os recursos dos pods são definidos no template.
 valkey:

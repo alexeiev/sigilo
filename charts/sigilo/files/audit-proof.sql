@@ -1,5 +1,4 @@
 -- Install as the owner of the audit tables. The lease role receives proof data only.
-BEGIN;
 CREATE OR REPLACE FUNCTION control.sno_lease_audit(previous jsonb)
 RETURNS TABLE (matches boolean, anchors jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog SET TimeZone = 'UTC'
@@ -34,4 +33,3 @@ SELECT NOT EXISTS (
 $$;
 REVOKE ALL ON FUNCTION control.sno_lease_audit(jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION control.sno_lease_audit(jsonb) TO sigilo_lease;
-COMMIT;

@@ -27,7 +27,8 @@ WITH observed AS MATERIALIZED (
 )
 SELECT CASE
          WHEN db_continues AND (old->>'started')::timestamptz = started THEN 'same-primary'
-         WHEN db_continues AND matches AND jsonb_array_length(old->'anchors') > 0
+         WHEN db_continues AND matches AND jsonb_typeof(old->'anchors') = 'array'
+           AND (jsonb_array_length(old->'anchors') > 0 OR :'allow_empty'::boolean)
            AND (old->>'started')::timestamptz < started THEN 'continuous-restart'
          ELSE 'needs-approval'
        END,

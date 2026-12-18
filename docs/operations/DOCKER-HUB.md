@@ -94,7 +94,7 @@ O chart e a aplicação têm versões independentes. A tag da aplicação `v1.0.
    git push origin refs/tags/chart-v0.3.0
    ```
 
-4. A CI verifica a origem e a versão, executa a matriz, o Gitleaks e os testes das imagens. A suíte de plataforma testa o pacote e valida os metadados com a CLI do Artifact Hub. O job do GHCR verifica o checksum do pacote e as assinaturas das duas imagens Sigilo renderizadas com `postgres.enabled=false`. A suíte de plataforma testa o digest fixado do PostgreSQL no perfil integrado. Publica o mesmo arquivo em `oci://ghcr.io/alexeiev/charts/sigilo`, lê por digest, compara os bytes e assina o manifesto OCI com Cosign. Confira o digest no resumo e siga o [guia de verificação do chart](../../charts/sigilo/README.md#verificar-a-assinatura-do-pacote).
+4. A CI verifica a origem e a versão, executa a matriz, o Gitleaks e os testes das imagens. A suíte de plataforma testa o pacote e valida os metadados com a CLI do Artifact Hub. O job do GHCR verifica o checksum do pacote e as assinaturas das duas imagens Sigilo renderizadas com `postgres.enabled=false`. A suíte de plataforma testa os digests fixados do PostgreSQL e do cliente da API do renovador no perfil integrado. Publica o mesmo arquivo em `oci://ghcr.io/alexeiev/charts/sigilo`, lê por digest, compara os bytes e assina o manifesto OCI com Cosign. Confira o digest no resumo e siga o [guia de verificação do chart](../../charts/sigilo/README.md#verificar-a-assinatura-do-pacote).
 5. Se o envio concluir e uma verificação posterior falhar, bloqueie o uso da versão até investigar o digest, o pacote e as assinaturas. A pipeline recusa substituir uma versão já publicada. Preserve as tags existentes e use nova versão para correções.
 
 ### Cadastro e indexação no Artifact Hub

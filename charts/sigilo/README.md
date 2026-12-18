@@ -32,9 +32,25 @@ kubectl -n sigilo get secret sigilo-gateway-files -o jsonpath='{.data.core-ca\.c
 
 ### Continuidade do banco integrado
 
-A autorização de funcionamento é renovada por componentes do chart a cada cinco minutos enquanto a geração e a hora de arranque do primário correspondem ao estado aprovado. Durante a renovação, o Gateway e o núcleo reiniciam os respetivos processos dentro dos pods para ler a nova lease. Uma ligação ao primário indisponível ou uma alteração da hora de arranque fecha o acesso. Após recuperação ou substituição do pod PostgreSQL, valide os dados e o estado de auditoria antes de passar a hora exata obtida com `SELECT pg_postmaster_start_time()` em `bootstrap.approvedPrimaryStartedAt` num novo upgrade. Retire o valor da configuração depois da aprovação.
+O CronJob `sigilo-lease` verifica o PostgreSQL a cada minuto. O checkpoint fica no ConfigMap `sigilo-db-lease`, fora do volume do banco. Um reinício no mesmo volume é aceite quando a geração, a identidade do PostgreSQL, a timeline, o WAL e as referências de auditoria indicam continuidade. O Gateway e o núcleo retomam o serviço quando recebem a nova lease. A atualização do ConfigMap pelo kubelet e o arranque dos processos podem causar uma breve interrupção.
 
-O PVC e o Secret `00-<release>-bootstrap-material` são retidos quando a release é removida. Preserve ambos para reinstalar a mesma release com o mesmo banco. Mantenha backups e proteja os Secrets do namespace e as revisões do Helm, que contêm material sensível. Planeie a renovação de certificados internos gerados antes do vencimento. No OpenShift, confirme que o PostgreSQL carregou o certificado emitido após uma rotação da CA de serviços.
+Antes de restaurar um backup ou snapshot, bloqueie a emissão e espere que o núcleo e o Gateway deixem de estar disponíveis. Proteja o ConfigMap de continuidade durante o restauro. Um snapshot que reproduza todos os pontos observados pode parecer um reinício. O bloqueio explícito também cobre esse caso.
+
+```bash
+kubectl -n sigilo patch configmap sigilo-db-lease --type=merge \
+  -p '{"data":{"hold":"true","lease.json":"{}"}}'
+kubectl -n sigilo wait --for=condition=available=false deploy/sigilo-core deploy/sigilo-gateway --timeout=3m
+```
+
+Depois do restauro, confira o banco, o volume e a auditoria. Para obter a hora exata de arranque, execute `SELECT pg_postmaster_start_time()` contra o primário recuperado. Substitua a hora de exemplo pelo valor obtido e aprove nesse mesmo ConfigMap. O CronJob consome a aprovação uma única vez.
+
+```bash
+kubectl -n sigilo patch configmap sigilo-db-lease --type=merge \
+  -p '{"data":{"hold":"false","approved-started":"2026-12-18T19:00:00.123456Z"}}'
+kubectl -n sigilo wait --for=condition=available deploy/sigilo-core deploy/sigilo-gateway --timeout=4m
+```
+
+O PVC, o Secret `00-<release>-bootstrap-material` e o ConfigMap `<release>-db-lease` são retidos ao remover a release. Preserve os três para reinstalar com o mesmo banco. Se atualizar a partir de uma instalação integrada anterior sem checkpoint, faça a primeira atualização numa janela de manutenção e aprove a hora do primário pelo procedimento acima. Mantenha backups e proteja os Secrets do namespace e as revisões do Helm. Planeie a renovação dos certificados internos antes do vencimento.
 
 ### Usar um PostgreSQL externo
 
@@ -208,7 +224,7 @@ helm status sigilo -n sigilo
 kubectl -n sigilo get deploy,statefulset,pods -l app.kubernetes.io/instance=sigilo
 ```
 
-Confirme a prontidão do Gateway, núcleo, Valkeys e PostgreSQL integrado e abra a URL HTTPS do ambiente. Autentique-se, crie um segredo fictício e confirme que o mesmo link só pode ser revelado uma vez. Se a instalação integrada se atrasar, consulte os eventos do namespace e os logs do Job `sigilo-db-init-<revisão>`. Verifique se a StorageClass está disponível e se os pods conseguem chegar ao primário.
+Confirme a prontidão do Gateway, núcleo, Valkeys e PostgreSQL integrado e abra a URL HTTPS do ambiente. Autentique-se, crie um segredo fictício e confirme que o mesmo link só pode ser revelado uma vez. Se a instalação integrada se atrasar, consulte os eventos e os logs do Job `sigilo-db-init-<revisão>` e do CronJob `sigilo-lease`. Verifique se a StorageClass está disponível e se os pods conseguem chegar ao primário.
 
 ## Valores do chart
 
@@ -267,7 +283,8 @@ Os limites do Valkey configuram `maxmemory`. Os recursos do pod são fixos no ch
 | `postgres.resources` | `{}` | Pedidos e limites de CPU e memória do PostgreSQL. Dimensione conforme o número de ligações, a carga e o armazenamento. |
 | `bootstrap.gatewayTLSSecret` | `""` | Secret TLS opcional com o certificado confiável da origem pública. Vazio usa a CA interna do chart. |
 | `bootstrap.adminKey` | `""` | Token de ativação opcional, base64url canónico de 32 bytes aleatórios. Vazio gera um token. Defina apenas na primeira instalação e proteja o ficheiro de valores. |
-| `bootstrap.approvedPrimaryStartedAt` | `""` | Use apenas após conferir a recuperação. Recebe o valor exato de `pg_postmaster_start_time()` do primário recuperado. |
+| `bootstrap.leaseClientImage` | Node.js 26.14.0 fixado por digest | Executa o cliente da API no CronJob de renovação. Ajuste para um espelho interno com o mesmo digest. |
+| `bootstrap.leaseAPICIDRs` | `[]` | Destinos HTTPS da API Kubernetes autorizados para o CronJob. O Helm conectado lê o Service `kubernetes` e os respetivos EndpointSlices no namespace `default`. Forneça os CIDRs se o instalador não puder consultar esses recursos ou se o CNI usar outros endereços. |
 
 O chart retém o PVC criado pelo StatefulSet após a remoção da release. O banco integrado usa uma instância. Mantenha backups dos metadados e use um primário externo se a política do ambiente exigir uma operação independente.
 

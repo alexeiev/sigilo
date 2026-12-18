@@ -44,7 +44,7 @@ pitr_prepare() {
     VALUES ('$pitr_before','kc','auth.login_denied')"
   # The proof function is provisioned on the primary and included in continuous WAL.
   psql -qc 'CREATE ROLE sigilo_lease NOLOGIN; GRANT USAGE ON SCHEMA control TO sigilo_lease; GRANT SELECT ON control.system_state TO sigilo_lease; GRANT EXECUTE ON FUNCTION pg_control_system(), pg_control_checkpoint() TO sigilo_lease;'
-  pitr_sql_file "$pg" < "$root/scripts/sno-lease/audit-proof.sql"
+  pitr_sql_file "$pg" < "$root/charts/sigilo/files/audit-proof.sql"
   pitr_point=$(psql -qtAc "WITH point AS MATERIALIZED (SELECT pg_create_restore_point('sigilo_g5_04') AS lsn)
     SELECT pg_walfile_name(lsn) || ' ' || extract(epoch FROM clock_timestamp()) FROM point")
   read -r pitr_target_wal pitr_target_epoch <<< "$pitr_point"
@@ -54,9 +54,9 @@ pitr_prepare() {
 pitr_fence() {
   psql -qc "INSERT INTO audit.auth_events(event_id,provider_id,event_type)
     VALUES ('$pitr_after','kc','auth.login_denied')"
-  pitr_lease_witness=$(pitr_sql_file "$pg" -v witness='{}' -v generation="$(psql -qtAc 'SELECT generation FROM control.system_state WHERE singleton')" \
+  pitr_lease_witness=$(pitr_sql_file "$pg" -v allow_empty=false -v witness='{}' -v generation="$(psql -qtAc 'SELECT generation FROM control.system_state WHERE singleton')" \
     -v approved_started="$(psql -qtAc 'SELECT pg_postmaster_start_time()')" \
-    < "$root/scripts/sno-lease/observe.sql" | cut -d '|' -f 3)
+    < "$root/charts/sigilo/files/observe.sql" | cut -d '|' -f 3)
   [[ -n "$pitr_lease_witness" ]]
   pitr_after_wal=$(psql -qtAc 'SELECT pg_walfile_name(pg_current_wal_insert_lsn())')
   [[ "$pitr_after_wal" =~ ^[0-9A-F]{24}$ ]]
@@ -104,8 +104,8 @@ pitr_replay() {
   local witness observation
   witness=$(python3 -c 'import base64,sys; print(base64.b64decode(sys.argv[1]).decode())' "$pitr_lease_witness")
   observation=$(pitr_sql_file "$recovery_pg" \
-    -v witness="$witness" -v generation="$(standby_sql 'SELECT generation FROM control.system_state WHERE singleton')" -v approved_started="$(standby_sql 'SELECT pg_postmaster_start_time()')" \
-    < "$root/scripts/sno-lease/observe.sql")
+    -v allow_empty=false -v witness="$witness" -v generation="$(standby_sql 'SELECT generation FROM control.system_state WHERE singleton')" -v approved_started="$(standby_sql 'SELECT pg_postmaster_start_time()')" \
+    < "$root/charts/sigilo/files/observe.sql")
   [[ "$observation" == needs-approval\|true\|* ]]
   printf 'Lease dev: o primário promovido pelo PITR exige aprovação explícita.\n'
 

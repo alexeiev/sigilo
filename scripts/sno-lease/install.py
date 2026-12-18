@@ -10,6 +10,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parent
+LEASE_SQL = ROOT.parents[1] / "charts/sigilo/files"
 NAMESPACE = "sigilo-dev"
 LEASE = "sigilo-active-lease"
 GUARD = "sigilo-dev-primary"
@@ -89,12 +90,13 @@ def install():
         {"name": "witness", "mountPath": "/run/witness", "readOnly": True}
     )
     pod["volumes"].append({"name": "witness", "configMap": {"name": LEASE}})
-    scripts = {name: (ROOT / name).read_text() for name in ("probe.sh", "observe.sql", "renew.sh")}
+    scripts = {name: (ROOT / name).read_text() for name in ("probe.sh", "renew.sh")}
+    scripts["observe.sql"] = (LEASE_SQL / "observe.sql").read_text()
 
     # Keep the existing renewal path active until the new resources are prepared.
     oc("exec", "-i", "sigilo-pg-0", "--", "sh", "-ec",
        'exec psql -Xq -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"',
-       stdin=(ROOT / "audit-proof.sql").read_text())
+       stdin=(LEASE_SQL / "audit-proof.sql").read_text())
     role = get("role", CRON)
     added = [
         {"apiGroups": [""], "resources": ["configmaps"], "resourceNames": [GUARD], "verbs": ["get"]},
