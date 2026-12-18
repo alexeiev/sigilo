@@ -86,6 +86,12 @@ with (directory / 'webdriver.log').open('wb') as log:
         def goto(url):
             command('POST', session+'/url', {'url': url})
 
+        def only_display_preferences_stored():
+            return js('''return Object.entries(localStorage).every(([key, value]) =>
+                (key === "sigilo-theme" && ["dark", "light"].includes(value)) ||
+                (key === "sigilo-language" && ["en", "pt-BR"].includes(value))
+            ) && sessionStorage.length === 0;''')
+
         dev_identities = os.environ.get('SIGILO_DEV_TEST_IDENTITIES')
         identities = json.loads(Path(dev_identities).read_text()) if dev_identities else {}
 
@@ -243,10 +249,7 @@ with (directory / 'webdriver.log').open('wb') as log:
         goto(link)
         wait_for(lambda: js('return location.pathname === "/s" && !location.hash && document.querySelector("main button") !== null;'),
                  'Recipient did not strip the fragment and render an explicit reveal action')
-        assert js('''return Object.entries(localStorage).every(([key, value]) =>
-            (key === "sigilo-theme" && ["dark", "light"].includes(value)) ||
-            (key === "sigilo-language" && ["en", "pt-BR"].includes(value))
-        ) && sessionStorage.length === 0;''')
+        assert only_display_preferences_stored()
         if identities:
             first_tab = command('GET', session+'/window')
             command('POST', session+'/window/new', {'type': 'tab'})
@@ -285,7 +288,7 @@ with (directory / 'webdriver.log').open('wb') as log:
         command('POST', session+'/window', {'handle': first_tab})
         wait_for(lambda: js('return document.querySelector("textarea")?.value === arguments[0];', text),
                  'The original reveal did not resume after sign-in', 25)
-        assert js('return Object.keys(localStorage).every(key => key === "sigilo-theme") && sessionStorage.length === 0 && !location.hash;')
+        assert only_display_preferences_stored() and js('return !location.hash;')
         goto(link)
         wait_for(lambda: js('return !location.hash && !document.querySelector("textarea") && document.querySelector("main button") !== null;'),
                  'Reopening the link did not discard the previous view')
