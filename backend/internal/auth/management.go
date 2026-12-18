@@ -14,9 +14,10 @@ import (
 )
 
 var (
-	ErrNotFound     = errors.New("resource unavailable")
-	ErrStale        = errors.New("policy version changed")
-	ErrPrecondition = errors.New("policy version required")
+	ErrNotFound        = errors.New("resource unavailable")
+	ErrAccountConflict = errors.New("local account conflict")
+	ErrStale           = errors.New("policy version changed")
+	ErrPrecondition    = errors.New("policy version required")
 )
 
 type PolicySettings struct {
@@ -242,6 +243,8 @@ func directoryError(err error) error {
 			return ErrDenied
 		case "SG002":
 			return ErrStale
+		case "SG003":
+			return ErrAccountConflict
 		case "22023":
 			return secretproto.ErrInvalid
 		}

@@ -58,3 +58,58 @@ capabilities:
 {{- end -}}
 {{- $host -}}
 {{- end -}}
+
+{{- define "sigilo.postgresName" -}}
+{{- required "set postgres.fullnameOverride for the bundled database Service" .Values.postgres.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "sigilo.postgresSelector" -}}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/name: {{ default "postgres" .Values.postgres.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- end -}}
+
+{{- define "sigilo.postgresHost" -}}
+{{- printf "%s.%s.svc" (include "sigilo.postgresName" .) .Release.Namespace -}}
+{{- end -}}
+
+{{- define "sigilo.postgresImage" -}}
+{{- printf "%s/%s:%s" .Values.postgres.image.registry .Values.postgres.image.repository .Values.postgres.image.tag -}}
+{{- end -}}
+
+{{- define "sigilo.postgresCA" -}}
+{{- if eq .Values.global.platform "openshift" -}}
+configMap:
+  name: {{ .Release.Name }}-postgres-ca
+  items: [{key: service-ca.crt, path: ca.crt}]
+{{- else -}}
+secret:
+  secretName: {{ (first .Values.postgres.extraSecrets).name }}
+  items: [{key: ca.crt, path: ca.crt}]
+{{- end -}}
+{{- end -}}
+
+{{- define "sigilo.dbDSN" -}}
+{{- printf "host=%s port=5432 dbname=sigilo user=%s password=%s sslmode=verify-full sslrootcert=/run/sigilo-postgres-ca/ca.crt connect_timeout=3" (include "sigilo.postgresHost" .root) .user .password -}}
+{{- end -}}
+
+{{- define "sigilo.postgresClaim" -}}
+{{- default (printf "%s-%s-0" .Values.postgres.storage.volumeName (include "sigilo.postgresName" .)) .Values.postgres.storage.persistentVolumeClaimName -}}
+{{- end -}}
+
+{{- define "sigilo.leaseClient" -}}
+- name: {{ .action }}
+  image: {{ .root.Values.bootstrap.leaseClientImage | quote }}
+  command: ["node", "/run/sigilo-bootstrap/lease-publisher.mjs", {{ .action | quote }}]
+  securityContext:
+    {{- include "sigilo.containerSecurity" .root | nindent 4 }}
+    {{- if eq .root.Values.global.platform "kubernetes" }}
+    runAsUser: 1001
+    {{- end }}
+  env:
+    - {name: LEASE_CONFIGMAP, value: {{ .witness | quote }}}
+    - {name: POSTGRES_CLAIM, value: {{ .claim | quote }}}
+  volumeMounts:
+    - {name: bootstrap, mountPath: /run/sigilo-bootstrap, readOnly: true}
+    - {name: work, mountPath: /run/lease-work}
+    - {name: api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+{{- end -}}

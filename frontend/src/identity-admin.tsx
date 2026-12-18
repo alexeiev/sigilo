@@ -2,16 +2,11 @@ import {Button, Form, FormGroup, TextInput, Title} from '@patternfly/react-core'
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {api, authenticatedRequest, code, type Provider} from './api';
 import {PencilAltIcon, PlusIcon, TrashIcon} from '@patternfly/react-icons';
-import {msg, providerName, Status} from './shell';
+import {useMessages, providerName, Status} from './shell';
+import {useLanguage} from './language';
 import './identity-admin.css';
 
-const english = navigator.language.toLowerCase().startsWith('en');
-const copy = english ? {
-  bootstrap: 'Set up the local administrator',
-  bootstrapKey: 'Installation key',
-  bootstrapHint: 'Use the installation key supplied by the OpenShift operator and select a password of at least 15 characters.',
-  password: 'Password', failed: 'Could not sign in with those credentials.',
-  installFailed: 'Setup failed. Check the key and password, or reload if the account was already created.',
+const english = {
   help: 'Test and enable provider profiles prepared by the OpenShift operator.',
   empty: 'No federated providers have been prepared.',
   label: 'Sign-in label', issuer: 'Issuer', client: 'Client ID', callback: 'Callback URL',
@@ -19,12 +14,8 @@ const copy = english ? {
   test: 'Test sign-in', enable: 'Enable', disable: 'Disable', save: 'Save label', saved: 'Provider updated.',
   testOK: 'Provider sign-in verified. You can now enable it.', testError: 'The provider sign-in test failed.',
   conflict: 'Test this provider with its current configuration before enabling it.',
-} : {
-  bootstrap: 'Configurar administrador local',
-  bootstrapKey: 'Chave de instalação',
-  bootstrapHint: 'Use a chave de instalação fornecida pelo operador do OpenShift e escolha uma senha de pelo menos 15 caracteres.',
-  password: 'Senha', failed: 'Não foi possível entrar com essas credenciais.',
-  installFailed: 'A configuração falhou. Confira a chave e a senha ou recarregue se a conta já tiver sido criada.',
+};
+const portuguese = {
   help: 'Teste e habilite os perfis preparados pelo operador do OpenShift.',
   empty: 'Nenhum provedor federado foi preparado.',
   label: 'Nome no login', issuer: 'Emissor', client: 'ID do cliente', callback: 'URL de callback',
@@ -34,65 +25,6 @@ const copy = english ? {
   conflict: 'Teste o provedor com a configuração atual antes de habilitá-lo.',
 };
 
-export function LocalAdminLogin({bootstrap}: {bootstrap: boolean}) {
-  const [expanded, setExpanded] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [busy, setBusy] = useState(false);
-  const password = useRef<HTMLInputElement>(null);
-  const key = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const clear = () => {
-      if (password.current) password.current.value = '';
-      if (key.current) key.current.value = '';
-    };
-    addEventListener('pagehide', clear);
-    return () => removeEventListener('pagehide', clear);
-  }, []);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || !password.current) return;
-    const input = {
-      username: 'admin', password: password.current.value,
-      ...(bootstrap ? {bootstrap_key: key.current?.value ?? ''} : {}),
-    };
-    password.current.value = '';
-    if (key.current) key.current.value = '';
-    setBusy(true);
-    setProblem('');
-    try {
-      await api('/auth/local/' + (bootstrap ? 'bootstrap' : 'login'), {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(input),
-      });
-      location.assign(bootstrap ? '/admin/authentication' : '/');
-    } catch (error) {
-      setProblem(code(error) === 429 || code(error) >= 500 ? msg.unavailable : bootstrap ? copy.installFailed : copy.failed);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <div className="sigilo-local-signin">
-    <Button variant="secondary" aria-expanded={expanded} aria-controls={expanded ? 'local-signin' : undefined}
-      onClick={() => {setExpanded(!expanded); setProblem('');}}>
-      {bootstrap ? copy.bootstrap : msg.localAdmin}
-    </Button>
-    {expanded && <Form id="local-signin" onSubmit={event => void submit(event)}>
-      {bootstrap && <p>{copy.bootstrapHint}</p>}
-      <input type="hidden" name="username" value="admin" autoComplete="username" />
-      {bootstrap && <FormGroup label={copy.bootstrapKey} fieldId="installation-key" isRequired>
-        <TextInput id="installation-key" ref={key} type="password" autoComplete="off" maxLength={128} required isDisabled={busy} />
-      </FormGroup>}
-      <FormGroup label={copy.password} fieldId="admin-password" isRequired>
-        <TextInput id="admin-password" ref={password} type="password" minLength={bootstrap ? 15 : undefined}
-          autoComplete={bootstrap ? 'new-password' : 'current-password'} maxLength={1024} required isDisabled={busy} />
-      </FormGroup>
-      <Status message={problem} error />
-      <Button type="submit" isDisabled={busy}>{busy ? msg.busy : bootstrap ? copy.bootstrap : msg.login}</Button>
-    </Form>}
-  </div>;
-}
-
 const route = '/api/v1/admin/authentication/providers';
 type Profile = Provider & {
   enabled: boolean; tested: boolean; blocked: boolean;
@@ -101,9 +33,9 @@ type Profile = Provider & {
 type Source = {
   id: string; kind: Provider['kind']; issuer: string; client_id: string; credential_editable: boolean;
 };
-type Editor = {profile?: Profile; remove?: boolean; message?: string};
+type Editor = {profile?: Profile; remove?: boolean; testFailed?: boolean};
 type OIDCKind = 'keycloak' | 'oidc' | 'ibm';
-const text = english ? {
+const englishDialog = {
   new: 'Add provider', edit: 'Edit', remove: 'Delete', type: 'Provider type', id: 'Profile identifier',
   existing: 'Use an existing issuer', ca: 'Private CA certificate (PEM)',
   caHint: 'Upload a CA certificate when the issuer uses private TLS. Otherwise the system trust store is used.',
@@ -121,7 +53,8 @@ const text = english ? {
   deleteHint: 'It will disappear from sign-in and its sessions will be refused.',
   invalid: 'Check the connection, client ID and callback. Use this application’s HTTPS origin and /auth/callback/<identifier>.',
   stale: 'This profile or callback is reserved, already in use, or needs a successful sign-in test.',
-} : {
+};
+const portugueseDialog = {
   new: 'Adicionar provedor', edit: 'Editar', remove: 'Apagar', type: 'Tipo de provedor', id: 'Identificador do perfil',
   existing: 'Usar um emissor existente', ca: 'Certificado da CA privada (PEM)',
   caHint: 'Carregue a CA se o emissor usar TLS privado. Sem ficheiro, o Sigilo usa as CAs do sistema.',
@@ -142,8 +75,12 @@ const text = english ? {
 };
 
 function ProfileDialog({editor, sources, onClose, onRefresh}: {
-  editor: Editor; sources: Source[]; onClose: () => void; onRefresh: (message: string) => Promise<void>;
+  editor: Editor; sources: Source[]; onClose: () => void; onRefresh: () => Promise<void>;
 }) {
+  const {language} = useLanguage();
+  const msg = useMessages();
+  const copy = language === 'en' ? english : portuguese;
+  const text = language === 'en' ? englishDialog : portugueseDialog;
   const {profile, remove} = editor;
   const dialog = useRef<HTMLDialogElement>(null);
   const secretInput = useRef<HTMLInputElement>(null);
@@ -156,10 +93,10 @@ function ProfileDialog({editor, sources, onClose, onRefresh}: {
   const [clearCA, setClearCA] = useState(false);
   const [callback, setCallback] = useState(profile?.callback);
   const [client, setClient] = useState(profile?.client_id ?? '');
-  const name = profile ? providerName(profile) : '';
+  const name = profile ? providerName(profile, msg) : '';
   const [label, setLabel] = useState(name);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState(editor.message ?? '');
+  const [problem, setProblem] = useState(editor.testFailed ? copy.testError : '');
   const callbackValue = callback ?? (id ? location.origin + '/auth/callback/' + id : '');
   const chosen = sources.find(item => item.id === source);
   const registered = !source;
@@ -208,7 +145,7 @@ function ProfileDialog({editor, sources, onClose, onRefresh}: {
             ...(registered ? {kind, ...(caPEM !== undefined ? {ca_pem: caPEM} : {})} : {source}),
             ...(clientSecret ? {client_secret: clientSecret} : {})});
       }
-      await onRefresh(copy.saved);
+      await onRefresh();
       onClose();
     } catch (error) {
       setProblem(code(error) === 400 ? (caFile ? text.caError + ' ' + text.invalid : text.invalid)
@@ -316,11 +253,15 @@ function ProfileDialog({editor, sources, onClose, onRefresh}: {
 }
 
 export function IdentityAdmin() {
+  const {language} = useLanguage();
+  const msg = useMessages();
+  const copy = language === 'en' ? english : portuguese;
+  const text = language === 'en' ? englishDialog : portugueseDialog;
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [editor, setEditor] = useState<Editor>();
-  const [problem, setProblem] = useState('');
-  const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState<'testError' | 'unavailable'>();
+  const [notice, setNotice] = useState<'testOK' | 'saved'>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -329,23 +270,23 @@ export function IdentityAdmin() {
     const id = params.get('provider');
     if (result !== null) {
       history.replaceState(null, '', location.pathname);
-      if (result === 'success') setNotice(copy.testOK);
-      if (result === 'failed') setProblem(copy.testError);
+      if (result === 'success') setNotice('testOK');
+      if (result === 'failed') setProblem('testError');
     }
     const init = {signal: controller.signal};
     void Promise.all([api<Profile[]>(route, init), api<Source[]>(route + '/sources', init)]).then(([items, connections]) => {
       setProfiles(items);
       setSources(connections);
       const profile = items.find(item => item.id === id);
-      if (profile) setEditor({profile, message: result === 'failed' ? copy.testError : undefined});
-    }).catch(() => { if (!controller.signal.aborted) setProblem(msg.unavailable); });
+      if (profile) setEditor({profile, testFailed: result === 'failed'});
+    }).catch(() => { if (!controller.signal.aborted) setProblem('unavailable'); });
     return () => controller.abort();
   }, []);
 
-  async function refresh(message: string) {
+  async function refresh() {
     setProfiles(await api<Profile[]>(route));
-    setNotice(message);
-    setProblem('');
+    setNotice('saved');
+    setProblem(undefined);
   }
 
   return <section className="sigilo-provider-list sigilo-panel" aria-label={msg.identityAdmin}>
@@ -354,13 +295,13 @@ export function IdentityAdmin() {
       <Button variant="secondary" icon={<PlusIcon />} isDisabled={!profiles}
         onClick={() => setEditor({})}>{text.new}</Button>
     </div>
-    <Status message={problem} error />
-    <Status message={notice} />
+    <Status message={problem === 'unavailable' ? msg.unavailable : problem ? copy[problem] : ''} error />
+    <Status message={notice ? copy[notice] : ''} />
     {!profiles && !problem && <Status message={msg.busy} />}
     {profiles?.length === 0 && <Status message={copy.empty} />}
     {profiles && profiles.length > 0 && <ul className="sigilo-provider-rows" role="list">
       {profiles.map(profile => {
-        const label = providerName(profile);
+        const label = providerName(profile, msg);
         return <li key={profile.id}>
           <span>{label}</span>
           <div className="sigilo-provider-row-actions">

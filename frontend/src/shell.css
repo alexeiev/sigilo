@@ -20,7 +20,7 @@ body {
 .sigilo-workspace {
   display: grid;
   min-height: 100dvh;
-  grid-template: auto 1fr / minmax(12rem, 15rem) minmax(0, 1fr);
+  grid-template: auto 1fr auto / minmax(12rem, 15rem) minmax(0, 1fr);
 }
 
 :root[data-theme='dark'] .sigilo-workspace {
@@ -188,9 +188,89 @@ body {
   outline-offset: 3px;
 }
 
+.sigilo-workspace-footer {
+  grid-column: 2;
+  min-width: 0;
+  border-block-start: 1px solid var(--sigilo-border);
+  color: var(--sigilo-muted);
+  font-size: .875rem;
+}
+
+.sigilo-footer-content {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .25rem 1.5rem;
+  max-width: 96rem;
+  padding: .5rem clamp(1.25rem, 4vw, 3rem);
+}
+
+.sigilo-footer-info,
+.sigilo-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .625rem;
+}
+
+.sigilo-footer-info strong {
+  color: var(--sigilo-text);
+}
+
+.sigilo-footer-version {
+  padding: .125rem .625rem;
+  border: 1px solid var(--sigilo-accent);
+  border-radius: 1rem;
+  background: var(--sigilo-hover);
+  color: var(--sigilo-accent);
+  font-family: var(--pf-t--global--font--family--mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.sigilo-footer-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.sigilo-footer-links a:hover {
+  color: var(--sigilo-text);
+  text-decoration: underline;
+}
+
+.sigilo-footer-links a + a::before {
+  content: '';
+  margin-inline-end: .125rem;
+  block-size: 1rem;
+  border-inline-start: 1px solid var(--sigilo-border);
+}
+
+.sigilo-footer-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: .3rem;
+  background: var(--sigilo-panel);
+  color: var(--sigilo-text);
+}
+
+.sigilo-linkedin-icon {
+  background: #0a66c2;
+  color: #fff;
+}
+
 @media (max-width: 42rem) {
+  .sigilo-workspace-footer {
+    grid-column: 1;
+  }
+
   .sigilo-workspace {
-    grid-template: auto auto 1fr / minmax(0, 1fr);
+    grid-template: auto auto 1fr auto / minmax(0, 1fr);
   }
 
   .sigilo-navigation {
@@ -230,6 +310,28 @@ body {
 .sigilo-tool, .sigilo-account {
   min-height: 2.5rem;
   color: var(--sigilo-text);
+}
+
+.sigilo-language-code {
+  display: grid;
+  place-items: center;
+  inline-size: 1.65rem;
+  block-size: 1.65rem;
+  border: 1px solid var(--sigilo-border);
+  border-radius: .35rem;
+  background: var(--sigilo-panel);
+  color: var(--sigilo-text);
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sigilo-language:hover .sigilo-language-code,
+.sigilo-language[aria-expanded='true'] .sigilo-language-code,
+.sigilo-language-option[aria-pressed='true'] .sigilo-language-code {
+  border-color: var(--sigilo-accent);
+  background: var(--sigilo-hover);
+  color: var(--sigilo-accent);
 }
 
 .sigilo-create-icon {
@@ -440,6 +542,37 @@ body {
 }
 
 
+.sigilo-language-popover {
+  width: 10.5rem;
+  display: grid;
+  gap: .25rem;
+  padding: .375rem;
+}
+
+.sigilo-language-option {
+  display: grid;
+  grid-template-columns: auto 1fr 1rem;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.5rem;
+  padding: .375rem .5rem;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--sigilo-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.sigilo-language-option:hover,
+.sigilo-language-option:focus-visible {
+  background: var(--sigilo-hover);
+}
+
+.sigilo-language-option svg {
+  color: var(--sigilo-accent);
+}
+
 .sigilo-account-popover {
   display: grid;
   gap: .4rem;
@@ -482,4 +615,38 @@ body {
 .sigilo-account-footer {
   padding-block-start: .4rem;
   border-block-start: 1px solid var(--sigilo-border);
+}
+
+@media (max-width: 28rem) {
+  .sigilo-masthead {
+    gap: .4rem;
+    padding-inline: .625rem;
+  }
+
+  .sigilo-brand {
+    gap: .4rem;
+    font-size: 1.1rem;
+  }
+
+  .sigilo-workspace-seal {
+    --sigilo-seal-size: 1.65rem;
+  }
+
+  .sigilo-toolbar {
+    gap: .25rem;
+  }
+
+  .sigilo-masthead .sigilo-tool,
+  .sigilo-masthead .sigilo-account {
+    inline-size: 2.25rem;
+    padding-inline: 0;
+  }
+
+  .sigilo-account .pf-v6-c-button__text > span {
+    display: none;
+  }
+
+  .sigilo-account .pf-v6-c-button__text > svg + svg {
+    margin-inline-start: .25rem;
+  }
 }

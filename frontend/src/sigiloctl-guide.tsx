@@ -1,12 +1,12 @@
 import {Button} from '@patternfly/react-core';
 import {CopyIcon} from '@patternfly/react-icons';
 import {useState, type ReactNode} from 'react';
-import {msg, Status} from './shell';
+import {useMessages, Status} from './shell';
+import {useLanguage} from './language';
 import './sigiloctl-guide.css';
 
-const english = navigator.language.toLowerCase().startsWith('en');
-const copy = english ? {
-  install: 'Build sigiloctl from the repository root',
+const english = {
+  install: 'Download sigiloctl',
   credentials: 'Set your token',
   tokenPrompt: 'Sigilo token',
   tokenHelp: 'Copy your token from the account menu and paste it at the hidden Bash prompt. Select the corresponding permission when creating the token. Listing and lookup use Consult own links.',
@@ -21,8 +21,9 @@ const copy = english ? {
   idHelp: 'Replace LINK_ID with the ID returned when creating or listing links.',
   id: 'LINK_ID',
   command: 'Copy command',
-} : {
-  install: 'Compilar o sigiloctl na raiz do repositório',
+};
+const portuguese = {
+  install: 'Descarregar o sigiloctl',
   credentials: 'Configurar o token',
   tokenPrompt: 'Token do Sigilo',
   tokenHelp: 'Copie o token no menu da conta e cole-o no campo oculto do Bash. Ao gerar o token, selecione a permissão da operação. Para listar e consultar, marque «Consultar os próprios links».',
@@ -40,25 +41,28 @@ const copy = english ? {
 };
 
 function Example({id, title, command, children}: {id: string; title: string; command: string; children?: ReactNode}) {
-  const [notice, setNotice] = useState('');
+  const msg = useMessages();
+  const copy = useLanguage().language === 'en' ? english : portuguese;
+  const [notice, setNotice] = useState<'copied' | 'clipboardFailed'>();
   return <section className="sigilo-cli-example" aria-labelledby={id}>
     <h2 id={id}>{title}</h2>
     {children}
     <pre tabIndex={0}><code>{command}</code></pre>
     <div className="sigilo-cli-copy">
       <Button variant="secondary" icon={<CopyIcon />} aria-label={copy.command + ' · ' + title} onClick={() => {
-        void navigator.clipboard.writeText(command).then(() => setNotice(msg.copied), () => setNotice(msg.clipboardFailed));
+        void navigator.clipboard.writeText(command).then(() => setNotice('copied'), () => setNotice('clipboardFailed'));
       }}>{copy.command}</Button>
-      <Status message={notice} error={notice === msg.clipboardFailed} />
+      <Status message={notice ? msg[notice] : ''} error={notice === 'clipboardFailed'} />
     </div>
   </section>;
 }
 
 export function SigiloctlGuide() {
+  const copy = useLanguage().language === 'en' ? english : portuguese;
   const origin = location.origin;
   const target = ' -u ' + origin;
   return <div className="sigilo-cli-guide">
-    <Example id="cli-install" title={copy.install} command="go build -mod=readonly -trimpath -o ./sigiloctl ./backend/cmd/sigiloctl" />
+    <Example id="cli-install" title={copy.install} command={'curl -kfsSL ' + origin + '/download/cli | bash'} />
     <Example id="cli-token" title={copy.credentials} command={"read -rs -p '" + copy.tokenPrompt + " > ' SIGILO_TOKEN && export SIGILO_TOKEN"}>
       <p>{copy.tokenHelp} {copy.ca}</p>
     </Example>

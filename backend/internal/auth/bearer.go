@@ -50,7 +50,7 @@ func (s *Service) Authorize(r *http.Request, mutation, required bool, scope stri
 		return Session{}, ErrNoSession
 	}
 	provider := s.bearerIssuers[issuer]
-	if s.bootstrapKey != nil {
+	if s.localEnabled() {
 		for _, cfg := range s.profiles {
 			if cfg.APIAudience != "" && cfg.Issuer == issuer {
 				var err error

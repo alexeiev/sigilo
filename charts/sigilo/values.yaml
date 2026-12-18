@@ -1,8 +1,9 @@
 global:
   platform: kubernetes # kubernetes | openshift
-  # FQDN ou nome curto no OpenShift. Vazio usa o nome da release no OpenShift.
+  # FQDN sem esquema, porta ou caminho. Nome curto só em OpenShift.
+  # Vazio usa o nome da release em OpenShift ou o Service interno em Kubernetes sem exposição.
   host: ""
-  # Para GitOps no OpenShift. Vazio permite consultar Ingress/cluster.
+  # Domínio OpenShift para nomes curtos. Vazio permite consultar Ingress/cluster.
   appsDomain: ""
 
 # Sigilo v1.0.0, linux/amd64. Use somente digests assinados.
@@ -15,35 +16,101 @@ images:
     digest: "sha256:94f2e60aa4ad72a35a17a34e1cdb94bc05ae89573597736435bdf31ec1105de2"
 
 application:
-  replicas: 2
+  replicas: 2 # por Deployment, Gateway e núcleo
   pdb:
     enabled: true # false para homologação Single Node OpenShift
+  # Recursos por contêiner do Gateway e do núcleo.
   resources:
     requests: {cpu: 100m, memory: 64Mi}
     limits: {cpu: "1", memory: 256Mi}
 
 exposure:
-  # auto usa Route no OpenShift. No Kubernetes usa Ingress se className estiver definido.
+  # auto usa Route no OpenShift, Ingress em Kubernetes com className e Services internos nos restantes casos.
   type: auto # auto | none | route | ingress | gateway
   route:
     termination: passthrough # reencrypt exige a CA de destino
     destinationCA: ""
   ingress:
-    className: ""
+    className: "" # classe do controlador instalado
     controller: haproxy # haproxy (passthrough) | traefik (HTTPS)
-    tlsSecretName: ""
+    tlsSecretName: "" # Secret TLS de borda para Traefik, no namespace da release
     serversTransport: "" # Traefik, referência com CA e SNI verificados
   gateway:
-    name: ""
+    name: "" # Gateway já instalado com suporte a TLSRoute v1
     namespace: "" # vazio usa o namespace da release
     sectionName: "" # listener TLS Passthrough
 
+# Banco externo. As NetworkPolicies usam estes valores quando postgres.enabled é false.
+# Configure a ligação ao primário nos DSNs do Sigilo.
 postgresql:
   namespace: sigilo-data
   podLabels:
     sigilo.io/postgres-primary: "true"
   port: 5432
 
+# Subchart groundhog2k/postgres. Cria o banco sigilo numa instância de primário único.
+postgres:
+  enabled: true
+  fullnameOverride: sigilo-postgres
+  image:
+    registry: docker.io
+    repository: postgres
+    tag: "19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+  serviceAccount:
+    create: false
+    name: sigilo-postgres
+  service:
+    annotations:
+      service.beta.openshift.io/serving-cert-secret-name: sigilo-postgres-tls
+  podSecurityContext:
+    seccompProfile: {type: RuntimeDefault}
+    fsGroup: 999 # null no OpenShift
+    supplementalGroups: null
+  securityContext:
+    runAsUser: 999 # null no OpenShift
+    runAsGroup: 999 # null no OpenShift
+  settings:
+    existingSecret: sigilo-postgres-auth # Secret gerido pelo chart
+    authMethod: scram-sha-256
+    initDbArgs: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+    dataDir: /var/lib/postgresql
+  env:
+    - {name: POSTGRES_DB, value: sigilo}
+  args:
+    - -c
+    - ssl=on
+    - -c
+    - ssl_cert_file=/run/sigilo-postgres-tls/tls.crt
+    - -c
+    - ssl_key_file=/run/sigilo-postgres-tls/tls.key
+    - -c
+    - hba_file=/etc/sigilo-postgres/pg_hba.conf
+    - -c
+    - fsync=on
+    - -c
+    - synchronous_commit=on
+  extraSecrets:
+    - name: sigilo-postgres-tls # tls.crt e tls.key
+      mountPath: /run/sigilo-postgres-tls
+  extraConfigs:
+    - name: sigilo-postgres-config
+      mountPath: /etc/sigilo-postgres
+  storage:
+    requestedSize: 10Gi
+    className: "" # vazio usa a StorageClass padrão
+    persistentVolumeClaimName: "" # vazio cria um PVC
+    persistentVolumeClaimRetentionPolicy:
+      whenDeleted: Retain
+      whenScaled: Retain
+
+# Bootstrap usado com postgres.enabled=true.
+bootstrap:
+  # Secret TLS opcional para a URL pública. Vazio usa o certificado da CA interna.
+  gatewayTLSSecret: ""
+  leaseClientImage: docker.io/library/node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+  leaseAPICIDRs: [] # vazio usa o Service kubernetes e os respetivos EndpointSlices
+
+# Limites maxmemory, em MiB. Os recursos dos pods são definidos no template.
 valkey:
   payload:
     maxMemoryMi: 512
@@ -52,29 +119,31 @@ valkey:
 
 network:
   dns:
-    # Vazio usa CoreDNS no Kubernetes ou DNS do OpenShift.
+    # Valores vazios usam CoreDNS em Kubernetes ou o DNS padrão do OpenShift.
     namespace: ""
     podLabels: {}
     ports: []
   ingress:
     namespace: "" # obrigatório para Ingress e Gateway, openshift-ingress para Route
-    podLabels: {}
-  identityEgressCIDRs: [] # destinos HTTPS aprovados para o IdP
+    podLabels: {} # vazio permite todos os pods do namespace selecionado
+  identityEgressCIDRs: [] # saída TCP 443 do Gateway para o IdP. Vazio não cria permissão.
 
 security:
   fsGroup: 1001 # Kubernetes. No OpenShift o grupo é atribuído pela SCC.
+  # Quatro Secrets distintos. O modo integrado gera-os na release.
   secrets:
     gateway: sigilo-gateway-files
     core: sigilo-core-files
     payload: sigilo-payload-files
     sessions: sigilo-sessions-files
-  leaseConfigMap: sigilo-active-lease
+  leaseConfigMap: sigilo-active-lease # ConfigMap existente com a chave lease.json
 
 observability:
-  enabled: false # requer PrometheusRule
+  enabled: false # regras de disponibilidade. Requer a CRD PrometheusRule e kube-state-metrics.
 
+# Bootstrap do Admin local e gestão de provedores para laboratório.
 development:
   identityAdministration:
     enabled: false
-    bootstrapSecret: sigilo-dev-admin-bootstrap
-    providerSecret: sigilo-dev-provider-encryption
+    bootstrapSecret: sigilo-dev-admin-bootstrap # Secret existente com a chave key
+    providerSecret: sigilo-dev-provider-encryption # Secret existente com a chave key

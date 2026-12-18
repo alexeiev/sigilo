@@ -105,6 +105,14 @@ func main() {
 		log.Fatal("gateway_probe_failed")
 	}
 	config := &tls.Config{MinVersion: tls.VersionTLS13}
+	if service != nil && service.SetupOrigin() != "" {
+		go func() {
+			if err := transport.Serve(ctx, os.Getenv("SIGILO_LOCAL_SETUP_ADDR"), os.Getenv("SIGILO_LOCAL_SETUP_CERT"),
+				os.Getenv("SIGILO_LOCAL_SETUP_KEY"), config.Clone(), handler.SetupHandler()); err != nil {
+				log.Fatal("gateway_setup_https_failed")
+			}
+		}()
+	}
 	if err := transport.Serve(ctx, addr, os.Getenv("SIGILO_TLS_CERT"), os.Getenv("SIGILO_TLS_KEY"), config, handler); err != nil {
 		log.Fatal("gateway_https_failed")
 	}

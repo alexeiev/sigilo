@@ -53,7 +53,12 @@ spec:
           {{- end }}
       ports: [{protocol: TCP, port: 8443}]
 {{- end }}
-{{- range $name, $destinations := dict "gateway" (dict "core" 9443 "sessions" 6379) "core" (dict "payload" 6379) }}
+{{- $outbound := dict "gateway" (dict "core" 9443 "sessions" 6379) "core" (dict "payload" 6379) }}
+{{- if .Values.postgres.enabled }}
+  {{- $_ := set $outbound "db-init" (dict) }}
+  {{- $_ := set $outbound "lease" (dict) }}
+{{- end }}
+{{- range $name, $destinations := $outbound }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -70,6 +75,12 @@ spec:
             matchLabels: {{- include "sigilo.selector" (dict "root" $root "name" $destination) | nindent 14 }}
       ports: [{protocol: TCP, port: {{ $port }}}]
     {{- end }}
+    {{- if $root.Values.postgres.enabled }}
+    - to:
+        - podSelector:
+            matchLabels: {{- include "sigilo.postgresSelector" $root | nindent 14 }}
+      ports: [{protocol: TCP, port: 5432}]
+    {{- else }}
     - to:
         - namespaceSelector:
             matchLabels:
@@ -77,6 +88,7 @@ spec:
           podSelector:
             matchLabels: {{- toYaml $root.Values.postgresql.podLabels | nindent 14 }}
       ports: [{protocol: TCP, port: {{ $root.Values.postgresql.port }}}]
+    {{- end }}
     - to:
         - namespaceSelector:
             matchLabels:
@@ -88,6 +100,36 @@ spec:
         - {protocol: UDP, port: {{ . }}}
         - {protocol: TCP, port: {{ . }}}
         {{- end }}
+    {{- if eq $name "lease" }}
+    {{- $cidrs := $root.Values.bootstrap.leaseAPICIDRs }}
+    {{- if not $cidrs }}
+      {{- $service := lookup "v1" "Service" "default" "kubernetes" }}
+      {{- $slices := lookup "discovery.k8s.io/v1" "EndpointSlice" "default" "" }}
+      {{- if $service }}
+        {{- range $service.spec.clusterIPs }}
+          {{- $cidrs = append $cidrs (printf "%s/%d" . (ternary 128 32 (contains ":" .))) }}
+        {{- end }}
+      {{- end }}
+      {{- if $slices }}
+        {{- range $slices.items }}
+          {{- if eq (index .metadata.labels "kubernetes.io/service-name") "kubernetes" }}
+            {{- range .endpoints }}
+              {{- range .addresses }}
+                {{- $cidrs = append $cidrs (printf "%s/%d" . (ternary 128 32 (contains ":" .))) }}
+              {{- end }}
+            {{- end }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- if $cidrs }}
+    - to:
+        {{- range uniq $cidrs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 6443}]
+    {{- end }}
+    {{- end }}
     {{- if and (eq $name "gateway") $root.Values.network.identityEgressCIDRs }}
     - to:
         {{- range $cidr := $root.Values.network.identityEgressCIDRs }}

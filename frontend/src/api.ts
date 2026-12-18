@@ -1,4 +1,4 @@
-export type Provider = Readonly<{id: string; kind: 'openshift' | 'keycloak' | 'oidc' | 'ibm' | 'local'; label?: string; bootstrap?: boolean}>;
+export type Provider = Readonly<{id: string; kind: 'openshift' | 'keycloak' | 'oidc' | 'ibm' | 'local'; label?: string; bootstrap?: boolean; setup_url?: string; workspace_url?: string}>;
 export type Principal = Readonly<{id: string; display_name?: string; provider: string; recipient: boolean; roles: readonly string[]}>;
 export type Policy = Readonly<{
   ttl_min_seconds: number;

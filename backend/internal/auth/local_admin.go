@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +18,8 @@ import (
 )
 
 const localProvider = "local"
+
+var localUsername = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
 
 // Only one memory-hard derivation runs per Gateway. Quotas are shared across replicas.
 var passwordSlot = make(chan struct{}, 1)
@@ -31,10 +34,24 @@ func derivePassword(password string, salt []byte) ([]byte, error) {
 	}
 }
 
-func (s *Service) localPending(ctx context.Context) (bool, error) {
-	if s.bootstrapKey == nil {
-		return false, ErrNotFound
+func validNewPassword(password string) bool {
+	return len(password) <= 1024 && utf8.ValidString(password) && utf8.RuneCountInString(password) >= 15 && strings.TrimSpace(password) != ""
+}
+
+func hashPassword(password string) (salt, digest []byte, err error) {
+	salt = make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, nil, ErrUnavailable
 	}
+	digest, err = derivePassword(password, salt)
+	return
+}
+
+func (s *Service) localEnabled() bool { return s.setupOrigin != "" || s.bootstrapKey != nil }
+
+func (s *Service) SetupOrigin() string { return s.setupOrigin }
+
+func (s *Service) localPending(ctx context.Context) (bool, error) {
 	var pending bool
 	err := s.directory.read(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "SELECT NOT EXISTS (SELECT 1 FROM iam.local_administrator)").Scan(&pending)
@@ -42,58 +59,63 @@ func (s *Service) localPending(ctx context.Context) (bool, error) {
 	return pending, err
 }
 
-func (s *Service) LocalLogin(w http.ResponseWriter, r *http.Request, bootstrap bool, username, password, key string) error {
-	if s.bootstrapKey == nil {
+func (s *Service) LocalLogin(w http.ResponseWriter, r *http.Request, bootstrap, setupListener bool, username, password, key string) error {
+	if !s.localEnabled() {
 		return ErrNotFound
 	}
+	origin := s.origin
+	if setupListener {
+		origin = s.setupOrigin
+	}
 	origins := r.Header.Values("Origin")
-	if len(origins) != 1 || origins[0] != s.origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
+	if origin == "" || len(origins) != 1 || origins[0] != origin || r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
 		len(r.Header.Values("Authorization")) != 0 {
 		return ErrDenied
 	}
-	if len(password) > 1024 || !utf8.ValidString(password) || password == "" {
+	username = strings.ToLower(strings.TrimSpace(username))
+	if !localUsername.MatchString(username) || len(password) > 1024 || !utf8.ValidString(password) || password == "" {
 		return secretproto.ErrInvalid
 	}
-	bucket := "local-login"
 	if bootstrap {
-		bucket = "local-bootstrap"
+		if username != "admin" || !validNewPassword(password) || (setupListener && key != "") ||
+			(!setupListener && (s.setupOrigin != "" || subtle.ConstantTimeCompare([]byte(key), s.bootstrapKey) != 1)) {
+			return ErrDenied
+		}
+		if err := s.TakeQuota(r.Context(), "local-bootstrap", "admin", 12); err != nil {
+			return err
+		}
+		id, err := s.bootstrapAdmin(r.Context(), password)
+		if err != nil || setupListener {
+			return err
+		}
+		return s.verifyLocalAccount(w, r, username, password, id)
 	}
-	if err := s.TakeQuota(r.Context(), bucket, "admin", 12); err != nil {
+	if key != "" || setupListener {
+		return secretproto.ErrInvalid
+	}
+	if err := s.TakeQuota(r.Context(), "local-login", username, 12); err != nil {
 		return err
 	}
-	if bootstrap {
-		return s.bootstrapAdmin(w, r, username, password, key)
-	}
-	if key != "" {
-		return secretproto.ErrInvalid
-	}
-	return s.verifyLocalAdmin(w, r, username, password)
+	return s.verifyLocalAccount(w, r, username, password, "")
 }
 
-func (s *Service) bootstrapAdmin(w http.ResponseWriter, r *http.Request, username, password, key string) error {
-	if username != "admin" || utf8.RuneCountInString(password) < 15 || strings.TrimSpace(password) == "" ||
-		subtle.ConstantTimeCompare([]byte(key), s.bootstrapKey) != 1 {
-		return ErrDenied
-	}
-	pending, err := s.localPending(r.Context())
+func (s *Service) bootstrapAdmin(ctx context.Context, password string) (string, error) {
+	pending, err := s.localPending(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !pending {
-		return ErrDenied
+		return "", ErrDenied
 	}
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return ErrUnavailable
-	}
-	digest, err := derivePassword(password, salt)
+	salt, digest, err := hashPassword(password)
 	if err != nil {
-		return err
+		return "", err
 	}
+	defer clear(digest)
 	id := secretproto.NewID()
-	err = s.directory.write(r.Context(), func(tx pgx.Tx) error {
+	err = s.directory.write(ctx, func(tx pgx.Tx) error {
 		var created bool
-		if err := tx.QueryRow(r.Context(), "SELECT iam.bootstrap_local_admin($1,$2,$3)", id, salt, digest).Scan(&created); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT iam.bootstrap_local_admin($1,$2,$3)", id, salt, digest).Scan(&created); err != nil {
 			return err
 		}
 		if !created {
@@ -101,20 +123,16 @@ func (s *Service) bootstrapAdmin(w http.ResponseWriter, r *http.Request, usernam
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	return s.openSession(w, r, id, "admin", "", time.Now().Add(5*time.Minute))
+	return id, err
 }
 
-func (s *Service) verifyLocalAdmin(w http.ResponseWriter, r *http.Request, username, password string) error {
-	var id string
+func (s *Service) verifyLocalAccount(w http.ResponseWriter, r *http.Request, username, password, created string) error {
+	var id, label, revision string
 	var salt, expected []byte
 	err := s.directory.read(r.Context(), func(tx pgx.Tx) error {
-		err := tx.QueryRow(r.Context(), `SELECT p.id::text, a.salt, a.password_hash
-			FROM iam.local_administrator a JOIN iam.principals p ON p.id=a.principal_id
-			JOIN iam.principal_roles role ON role.principal_id=p.id
-			WHERE a.singleton AND p.enabled AND p.provider_id='local' AND role.role='Admin'`).Scan(&id, &salt, &expected)
+		err := tx.QueryRow(r.Context(), `SELECT p.id::text, COALESCE(p.display_name,p.subject), a.salt, a.password_hash, a.revision::text
+			FROM iam.local_accounts a JOIN iam.principals p ON p.id=a.principal_id
+			WHERE p.enabled AND p.provider_id='local' AND p.trust_domain='urn:sigilo:local' AND p.subject=$1`, username).Scan(&id, &label, &salt, &expected, &revision)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoSession
 		}
@@ -126,16 +144,20 @@ func (s *Service) verifyLocalAdmin(w http.ResponseWriter, r *http.Request, usern
 	if id == "" {
 		salt, expected = make([]byte, 16), make([]byte, 32)
 	}
-	actual, err := derivePassword(password, salt)
-	if err != nil {
-		return err
-	}
-	if subtle.ConstantTimeCompare(actual, expected) != 1 || username != "admin" || id == "" {
-		_ = s.directory.audit(r.Context(), "", localProvider, "auth.login_denied")
-		return ErrNoSession
+	defer clear(expected)
+	if id == "" || id != created {
+		actual, err := derivePassword(password, salt)
+		if err != nil {
+			return err
+		}
+		defer clear(actual)
+		if subtle.ConstantTimeCompare(actual, expected) != 1 || id == "" {
+			_ = s.directory.audit(r.Context(), "", localProvider, "auth.login_denied")
+			return ErrNoSession
+		}
 	}
 	if err := s.directory.audit(r.Context(), id, localProvider, "auth.login_succeeded"); err != nil {
 		return err
 	}
-	return s.openSession(w, r, id, "admin", "", time.Now().Add(5*time.Minute))
+	return s.openSession(w, r, id, label, revision, time.Now().Add(5*time.Minute))
 }

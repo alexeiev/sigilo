@@ -13,10 +13,12 @@ import (
 )
 
 type Option struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Label     string `json:"label,omitempty"`
-	Bootstrap bool   `json:"bootstrap,omitempty"`
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	Label        string `json:"label,omitempty"`
+	Bootstrap    bool   `json:"bootstrap,omitempty"`
+	SetupURL     string `json:"setup_url,omitempty"`
+	WorkspaceURL string `json:"workspace_url,omitempty"`
 }
 
 type ProviderSettings struct {
@@ -49,7 +51,7 @@ type cachedProfile struct {
 
 func (s *Service) Options(ctx context.Context) ([]Option, error) {
 	out := make([]Option, 0, len(s.order)+1)
-	if s.bootstrapKey == nil {
+	if !s.localEnabled() {
 		for _, id := range s.order {
 			cfg := s.profiles[id]
 			out = append(out, Option{ID: id, Kind: cfg.Kind, Label: cfg.Label})
@@ -61,7 +63,8 @@ func (s *Service) Options(ctx context.Context) ([]Option, error) {
 		if err := tx.QueryRow(ctx, "SELECT NOT EXISTS (SELECT 1 FROM iam.local_administrator)").Scan(&pending); err != nil {
 			return err
 		}
-		out = append(out, Option{ID: localProvider, Kind: localProvider, Bootstrap: pending})
+		out = append(out, Option{ID: localProvider, Kind: localProvider, Bootstrap: pending,
+			SetupURL: s.setupOrigin, WorkspaceURL: s.origin})
 		all, err := s.catalog(ctx, tx)
 		if err != nil {
 			return err
@@ -120,7 +123,7 @@ func profileRevision(cfg ProviderConfig) string {
 }
 
 func (s *Service) activeProvider(ctx context.Context, id string, callback bool) (*Provider, error) {
-	if s.bootstrapKey == nil {
+	if !s.localEnabled() {
 		if p := s.byID[id]; p != nil {
 			return p, nil
 		}
@@ -181,7 +184,15 @@ func (s *Service) sessionProviderAllowed(ctx context.Context, tx pgx.Tx, session
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNoSession
 	}
-	if err != nil || id == localProvider {
+	if err != nil {
+		return err
+	}
+	if id == localProvider {
+		var revision string
+		err = tx.QueryRow(ctx, "SELECT revision::text FROM iam.local_accounts WHERE principal_id=$1", session.PrincipalID).Scan(&revision)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && session.ProviderRevision != revision {
+			return ErrNoSession
+		}
 		return err
 	}
 	entry, err := s.catalogEntry(ctx, tx, id, false)
@@ -196,7 +207,7 @@ func (s *Service) sessionProviderAllowed(ctx context.Context, tx pgx.Tx, session
 }
 
 func (s *Service) requireDevAdmin(ctx context.Context, tx pgx.Tx, session Session) error {
-	if s.bootstrapKey == nil {
+	if !s.localEnabled() {
 		return ErrNotFound
 	}
 	if err := s.sessionProviderAllowed(ctx, tx, session); err != nil {
@@ -293,7 +304,7 @@ func (s *Service) BeginProfileTest(w http.ResponseWriter, r *http.Request, sessi
 
 func (s *Service) CompleteProfileTest(w http.ResponseWriter, r *http.Request, id, state, code, issuer string, declined bool) (string, bool, error) {
 	browser, present := readCookie(r, testCookie)
-	if !present || s.bootstrapKey == nil {
+	if !present || !s.localEnabled() {
 		return "", false, nil
 	}
 	cookie(w, testCookie, "", -1)

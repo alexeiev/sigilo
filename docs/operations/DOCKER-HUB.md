@@ -78,23 +78,32 @@ cosign verify \
   "${IMAGE:?}"
 ```
 
-A rota opcional `/download/cli` usa uma assinatura SSH separada da assinatura Cosign da release. A CI não recebe a chave SSH. Em builds separados que habilitem o instalador, o BuildKit recebe a chave de assinatura em `sigiloctl_signer` e a lista pública de signatários em `sigiloctl_allowed_signers`, com identidade SSH `sigiloctl`. Invalide o cache da etapa `cli` ao trocar ou remover o signatário. Para usar a CLI, siga a [compilação pelo código-fonte](../../README.md#sigiloctl).
+A imagem serve o instalador em `/download/cli` sem autenticação. O build inclui os três executáveis, o manifesto SHA-256 e a assinatura SSH usada pelo instalador. Por padrão, a etapa `cli` gera um signatário efémero e inclui apenas a chave pública na imagem. Essa assinatura acompanha o build e pode variar entre builds do mesmo código. Para usar um signatário próprio, forneça a chave via `sigiloctl_signer` do BuildKit e, opcionalmente, a lista `sigiloctl_allowed_signers` com a identidade `sigiloctl`. Invalide o cache da etapa `cli` ao trocar ou remover o signatário. O GitHub Releases continua a publicar o manifesto com assinatura Cosign verificável separadamente.
+
+Para validar uma CA privada fornecida pelo operador, use o mesmo certificado para o script e para as transferências que o script faz:
+
+```bash
+export SIGILO_CA_FILE=/caminho/sigilo-ca.crt
+curl --cacert "$SIGILO_CA_FILE" -fsSL https://sigilo.example.org/download/cli | bash
+```
+
+O portal mostra o comando com `-k` para facilitar os testes com CA privada. Nesse modo, a origem do script e da chave que ele carrega depende da ligação inicial. Quando a CA está disponível, use o comando com `--cacert` acima para verificar essa ligação.
 
 ## Publicar o chart
 
-O chart e a aplicação têm versões independentes. A tag da aplicação `v1.0.0` identifica as imagens já assinadas. Uma tag **nova** `chart-v0.2.0` identifica o chart de versão `0.2.0`. A tag do chart não atualiza as imagens no Docker Hub, a tag `latest` ou o GitHub Release da aplicação.
+O chart e a aplicação têm versões independentes. A tag da aplicação `v1.0.0` identifica as imagens já assinadas. A próxima versão proposta do chart é `0.3.0`, com a tag `chart-v0.3.0`. A tag do chart não atualiza as imagens no Docker Hub, a tag `latest` ou o GitHub Release da aplicação.
 
-1. Em uma branch de trabalho, revise `Chart.yaml`, `values.yaml`, a anotação `artifacthub.io/images`, o README, a licença e as expectativas do teste de plataforma. Use apenas digests assinados da versão declarada em `appVersion`. Execute `make test-platform` e `ah lint --kind helm --path charts`. Promova por PR para `dev` e depois para `main`.
+1. Em uma branch de trabalho, revise `Chart.yaml`, `values.yaml`, a anotação `artifacthub.io/images`, o README, a licença e as expectativas do teste de plataforma. Use os digests assinados do Sigilo e Valkey da versão declarada em `appVersion`. O PostgreSQL opcional usa uma imagem oficial fixada por digest. Confira a versão e o checksum do subchart no repositório de origem quando atualizar a dependência. Execute `make test-platform` e `ah lint --kind helm --path charts`. Promova por PR para `dev` e depois para `main`.
 2. Confira o artefato `helm-chart` da CI, incluindo `SHA256SUMS`. Inspecione os arquivos do pacote, pois poderão ficar acessíveis sem autenticação. Verifique a permissão de escrita do workflow no pacote `alexeiev/charts/sigilo` se este já existir. A publicação usa o `GITHUB_TOKEN` temporário com `packages: write` somente no job de distribuição. A assinatura usa OIDC.
-3. Após autorização de publicação e confirmação da CI da revisão em `origin/main`, crie a tag anotada. Exemplo para a primeira versão do chart OCI.
+3. Após autorização de publicação e confirmação da CI da revisão em `origin/main`, crie a tag anotada. Exemplo para o chart 0.3.0.
 
    ```bash
    git fetch origin main --tags
-   git tag -a chart-v0.2.0 origin/main -m "Sigilo Helm chart 0.2.0"
-   git push origin refs/tags/chart-v0.2.0
+   git tag -a chart-v0.3.0 origin/main -m "Sigilo Helm chart 0.3.0"
+   git push origin refs/tags/chart-v0.3.0
    ```
 
-4. A CI verifica a origem e a versão, executa a matriz, o Gitleaks e os testes das imagens. A suíte de plataforma testa o pacote e valida os metadados com a CLI do Artifact Hub. O job do GHCR verifica o checksum e as assinaturas das imagens referenciadas. Publica o mesmo arquivo em `oci://ghcr.io/alexeiev/charts/sigilo`, lê por digest, compara os bytes e assina o manifesto OCI com Cosign. Confira o digest no resumo e siga o [guia de verificação do chart](../../charts/sigilo/README.md#instalação-por-oci).
+4. A CI verifica a origem e a versão, executa a matriz, o Gitleaks e os testes das imagens. A suíte de plataforma testa o pacote e valida os metadados com a CLI do Artifact Hub. O job do GHCR verifica o checksum do pacote e as assinaturas das duas imagens Sigilo renderizadas com `postgres.enabled=false`. A suíte de plataforma testa os digests fixados do PostgreSQL e do cliente da API do renovador no perfil integrado. Publica o mesmo arquivo em `oci://ghcr.io/alexeiev/charts/sigilo`, lê por digest, compara os bytes e assina o manifesto OCI com Cosign. Confira o digest no resumo e siga o [guia de verificação do chart](../../charts/sigilo/README.md#verificar-a-assinatura-do-pacote).
 5. Se o envio concluir e uma verificação posterior falhar, bloqueie o uso da versão até investigar o digest, o pacote e as assinaturas. A pipeline recusa substituir uma versão já publicada. Preserve as tags existentes e use nova versão para correções.
 
 ### Cadastro e indexação no Artifact Hub

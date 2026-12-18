@@ -18,6 +18,8 @@ func (h *Handler) allowPeer(w http.ResponseWriter, r *http.Request) bool {
 		bucket, limit = "login", 30
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/auth/callback/"):
 		bucket, limit = "callback", 30
+	case r.Method == http.MethodPost && r.URL.Path == "/auth/local/login":
+		bucket, limit = "local-login", 60
 	case r.Method == http.MethodPost && r.URL.Path == ConsumePath:
 		bucket, limit = "consume", 600
 	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/secrets":

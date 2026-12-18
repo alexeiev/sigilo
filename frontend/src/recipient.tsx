@@ -3,24 +3,27 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {api, code, type Principal, type Provider} from './api';
 import {open, type Envelope} from './crypto/v1';
 import {parseFragment} from './link';
-import {Status, mount, msg} from './shell';
+import {Status, mount, useMessages, type Message} from './shell';
 import {SignIn} from './sign-in';
+import {LocalLogin} from './local-login';
 import './recipient.css';
 
 let pendingLink = parseFragment(window.location.hash);
 window.history.replaceState(null, '', '/s');
 
 function Recipient() {
+  const msg = useMessages();
   const credential = useRef(pendingLink);
   pendingLink = null;
   const initialPresent = useRef(credential.current !== null);
   const [signIn, setSignIn] = useState(false);
+  const [blocked, setBlocked] = useState<'anonymous' | 'unavailable'>();
   const [providers, setProviders] = useState<Provider[] | null>(null);
   const [selectedProvider, setSelectedProvider] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
-  const [problem, setProblem] = useState('');
-  const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState<Message>();
+  const [notice, setNotice] = useState<Message>();
   const running = useRef(false);
   const leaving = useRef(false);
   const revealedField = useRef<HTMLTextAreaElement>(null);
@@ -32,10 +35,11 @@ function Recipient() {
       credential.current = null;
       setSelectedProvider(undefined);
       setSignIn(false);
+      setBlocked(undefined);
       if (revealedField.current) revealedField.current.value = '';
       setRevealed(null);
-      setProblem('');
-      setNotice('');
+      setProblem(undefined);
+      setNotice(undefined);
     };
     addEventListener('pagehide', discard);
     const newLink = () => { if (location.hash) window.location.reload(); };
@@ -54,8 +58,8 @@ function Recipient() {
     if (!link || running.current) return;
     running.current = true;
     setBusy(true);
-    setProblem('');
-    setNotice('');
+    setProblem(undefined);
+    setNotice(undefined);
     let anonymous = false;
     try {
       const headers = new Headers({'Content-Type': 'application/json'});
@@ -75,11 +79,16 @@ function Recipient() {
       if (!leaving.current) setRevealed(plaintext);
     } catch (err) {
       if (leaving.current) return;
-      if (anonymous && !resume && code(err) === 404) {
-        setSignIn(true);
+      if (code(err) === 404) {
+        // The API deliberately returns the same 404 for an anonymous protected link
+        // and for an unavailable link. Let the recipient decide whether to sign in.
+        const canSignIn = anonymous && !resume;
+        if (!canSignIn) credential.current = null;
+        setBlocked(canSignIn ? 'anonymous' : 'unavailable');
       } else {
         credential.current = null;
-        setProblem(msg.revealFailed);
+        setBlocked(undefined);
+        setProblem('revealFailed');
       }
     } finally {
       running.current = false;
@@ -91,8 +100,8 @@ function Recipient() {
     if (!signIn) return;
     const controller = new AbortController();
     void api<Provider[]>('/api/v1/auth/providers', {signal: controller.signal})
-      .then(items => setProviders(items.filter(item => item.kind !== 'local')))
-      .catch(() => { if (!controller.signal.aborted) setProblem(msg.unavailable); });
+      .then(setProviders)
+      .catch(() => { if (!controller.signal.aborted) setProblem('unavailable'); });
     return () => controller.abort();
   }, [signIn]);
 
@@ -121,7 +130,7 @@ function Recipient() {
     const expiry = window.setTimeout(() => {
       controller.abort();
       setSelectedProvider(undefined);
-      setProblem(msg.recipientSignInExpired);
+      setProblem('recipientSignInExpired');
     }, 5 * 60 * 1000);
     window.addEventListener('focus', checkSession);
     document.addEventListener('visibilitychange', checkSession);
@@ -134,10 +143,16 @@ function Recipient() {
     };
   }, [selectedProvider, reveal]);
 
-  if (signIn) return <SignIn providers={providers} problem={problem} continuation={{
+  const local = providers?.find(item => item.kind === 'local' && !item.bootstrap);
+  if (signIn) return <SignIn providers={providers?.filter(item => item.kind !== 'local') ?? null} problem={problem ? msg[problem] : ''}
+    local={local ? <LocalLogin provider={local} onSignedIn={() => {
+      setSignIn(false);
+      setSelectedProvider(undefined);
+      void reveal(true);
+    }} /> : undefined} continuation={{
     waiting: Boolean(selectedProvider),
-    select: provider => { setProblem(''); setSelectedProvider(provider); },
-    cancel: () => { setProblem(''); setSelectedProvider(undefined); setSignIn(false); },
+    select: provider => { setProblem(undefined); setSelectedProvider(provider); },
+    cancel: () => { setProblem(undefined); setSelectedProvider(undefined); setSignIn(false); },
   }} />;
 
   return <main className="sigilo-shell sigilo-recipient" aria-labelledby="sigilo-title">
@@ -147,16 +162,22 @@ function Recipient() {
     </header>
     <section className="sigilo-recipient-card" aria-labelledby="recipient-title">
       <Title id="recipient-title" headingLevel="h2" size="2xl">
-        {revealed !== null ? msg.revealedTitle : msg.recipientTitle}
+        {revealed !== null ? msg.revealedTitle : blocked ? msg.linkUnavailableTitle : msg.recipientTitle}
       </Title>
-      <Status message={problem} error />
-      <Status message={notice} />
+      <Status message={problem ? msg[problem] : ''} error />
+      <Status message={notice ? msg[notice] : ''} />
       {revealed !== null ? (
         <>
           <Content component="p">{msg.readOnce}</Content>
           <TextArea ref={revealedField} aria-label={msg.secret} rows={6} value={revealed} readOnly autoComplete="off" spellCheck={false} />
           <Button className="sigilo-recipient-primary" onClick={() => { void navigator.clipboard.writeText(revealed)
-            .then(() => setNotice(msg.copied)).catch(() => setProblem(msg.clipboardFailed)); }}>{msg.copy}</Button>
+            .then(() => setNotice('copied')).catch(() => setProblem('clipboardFailed')); }}>{msg.copy}</Button>
+        </>
+      ) : blocked ? (
+        <>
+          <Content component="p" role="status">{blocked === 'anonymous' ? msg.linkUnavailableAnonymous : msg.linkUnavailable}</Content>
+          {blocked === 'anonymous' && <Button variant="secondary" className="sigilo-recipient-signin"
+            onClick={() => setSignIn(true)}>{msg.signInToReveal}</Button>}
         </>
       ) : (
         <>
