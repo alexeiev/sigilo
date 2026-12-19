@@ -25,6 +25,7 @@ openshift_postgres=postgres.podSecurityContext.fsGroup=null,postgres.securityCon
 helm lint "$chart" --strict --set "$openshift,$openshift_postgres,application.pdb.enabled=false"
 helm package "$chart" -d "$tmp" >/dev/null
 package=("$tmp"/sigilo-*.tgz)
+tar -xf "${package[0]}" -C "$tmp" sigilo/values-kind.yaml sigilo/values-openshift.yaml sigilo/values-kubernetes.yaml
 if [[ -n "${SIGILO_CHART_OUTPUT:-}" ]]; then
   mkdir -p "$SIGILO_CHART_OUTPUT"
   cp "${package[0]}" "$SIGILO_CHART_OUTPUT/"
@@ -35,10 +36,10 @@ render --set "$openshift,$external,application.pdb.enabled=false" > "$tmp/sno.ya
 render --set "$openshift,$external,global.host=custom,exposure.route.termination=reencrypt,exposure.route.destinationCA=test-ca" > "$tmp/reencrypt.yaml"
 render --set "$external,global.platform=openshift,global.host=full.example.net" > "$tmp/full.yaml"
 render --set "$external" > "$tmp/kubernetes.yaml"
-render > "$tmp/postgres.yaml"
-render --set "$openshift,$openshift_postgres,application.pdb.enabled=false" > "$tmp/postgres-ocp.yaml"
+render -f "$tmp/sigilo/values-kind.yaml" > "$tmp/postgres.yaml"
+render -f "$tmp/sigilo/values-openshift.yaml" --set application.pdb.enabled=false > "$tmp/postgres-ocp.yaml"
 edge=global.host=external.example.org,network.ingress.namespace=controllers
-render --set "$edge,exposure.ingress.className=haproxy" > "$tmp/ingress.yaml"
+render -f "$tmp/sigilo/values-kubernetes.yaml" > "$tmp/ingress.yaml"
 render --set "$edge,exposure.ingress.className=traefik,exposure.ingress.controller=traefik,exposure.ingress.tlsSecretName=edge-tls,exposure.ingress.serversTransport=validated@file" > "$tmp/traefik.yaml"
 render --set "$edge,exposure.type=gateway,exposure.gateway.name=edge,exposure.gateway.sectionName=tls" > "$tmp/tls.yaml"
 for invalid in global.platform=openshift global.platform=unknown exposure.type=route \
@@ -146,6 +147,8 @@ for (const container of [...ocpDatabase.containers, ...ocpDatabase.initContainer
 const origin = docs => resource(docs, 'Deployment').spec.template.spec.containers[0].env.find(v => v.name === 'SIGILO_PUBLIC_ORIGIN').value;
 assert.equal(origin(standard), 'https://sigilo.example.invalid');
 assert.equal(origin(readResources('full.yaml')), 'https://full.example.net');
+assert.equal(origin(bundled), 'https://sigilo.test');
+assert.equal(resource(bundledOpenShift, 'Route').spec.host, 'sigilo.apps.example.org');
 const custom = readResources('reencrypt.yaml');
 assert.equal(origin(custom), 'https://custom.example.invalid');
 assert.equal(resource(custom, 'Route').spec.tls.destinationCACertificate, 'test-ca');
@@ -158,8 +161,8 @@ assert.deepEqual(dns.to[0].podSelector.matchLabels, {'k8s-app':'kube-dns'});
 assert.equal(dns.to[0].namespaceSelector.matchLabels['kubernetes.io/metadata.name'], 'kube-system');
 const ingress = readResources('ingress.yaml');
 assert.equal(resource(ingress, 'Ingress').metadata.annotations['haproxy.org/ssl-passthrough'], 'true');
-assert.equal(resource(ingress, 'Ingress').spec.rules[0].host, 'external.example.org');
-assert.equal(resource(ingress, 'NetworkPolicy', 'sigilo-router').spec.ingress[0].from[0].namespaceSelector.matchLabels['kubernetes.io/metadata.name'], 'controllers');
+assert.equal(resource(ingress, 'Ingress').spec.rules[0].host, 'sigilo.example.org');
+assert.equal(resource(ingress, 'NetworkPolicy', 'sigilo-router').spec.ingress[0].from[0].namespaceSelector.matchLabels['kubernetes.io/metadata.name'], 'haproxy-controller');
 const traefik = readResources('traefik.yaml');
 assert.equal(resource(traefik, 'Service').metadata.annotations['traefik.ingress.kubernetes.io/service.serversscheme'], 'https');
 assert.equal(resource(traefik, 'Ingress').spec.tls[0].secretName, 'edge-tls');
@@ -414,7 +417,7 @@ kube -n sigilo-postgres-test label namespace sigilo-postgres-test pod-security.k
 db_kube() { kube -n sigilo-postgres-test "$@"; }
 install_sigilo() {
   helm upgrade --install sigilo "${package[0]}" --kubeconfig "$tmp/kubeconfig" --namespace sigilo-postgres-test \
-    --create-namespace --set global.host=sigilo.test,application.replicas=1 \
+    --create-namespace -f "$tmp/sigilo/values-kind.yaml" \
     --set "images.app.repository=$app_repository,images.app.digest=$app_digest" --wait --wait-for-jobs "$@"
 }
 show_install_state() {

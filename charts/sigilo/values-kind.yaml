@@ -1,0 +1,11 @@
+# Perfil de laboratório. Resolva este nome para 127.0.0.1 na máquina do navegador.
+global:
+  platform: kubernetes
+  host: sigilo.test
+
+# Usa apenas os Services internos. Aceda com port-forward do Service do Gateway.
+exposure:
+  type: none
+
+application:
+  replicas: 1
