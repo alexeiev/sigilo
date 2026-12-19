@@ -1,6 +1,6 @@
 # Publicar uma versão do Sigilo
 
-O [workflow CI](../../.github/workflows/ci.yml) produz duas imagens Linux AMD64 para o Docker Hub e três binários do `sigiloctl` para o GitHub Releases. O chart usa os repositórios `docker.io/ceievfa/sigilo` e `docker.io/ceievfa/sigilo-valkey` com digests distintos. A pipeline não executa deploy.
+O [workflow CI](../../.github/workflows/ci.yml) produz duas imagens Linux AMD64 para o Docker Hub e três binários do `sigiloctl` para o GitHub Releases. As versões estáveis também publicam a imagem da aplicação em `ghcr.io/alexeiev/sigilo`. O chart usa os repositórios `docker.io/ceievfa/sigilo` e `docker.io/ceievfa/sigilo-valkey` com digests distintos. A pipeline não executa deploy.
 
 ## Configurar uma vez
 
@@ -36,7 +36,8 @@ A publicação exige os testes, a verificação de credenciais, a validação da
 3. A CI verifica o formato da tag e se o commit pertence ao histórico de `origin/main`. Só uma nova tag de versão pode criar uma GitHub Release. A CI repete os testes e o build, extrai os binários da imagem testada e confere as plataformas, os hashes e a versão do executável Linux AMD64.
 4. Revise os resultados e o artefato `sbom` antes de aprovar a publicação no ambiente `dockerhub`. Os artefatos intermediários ficam disponíveis por sete dias. O job de publicação carrega as imagens sem recompilar, assina o manifesto SHA-256 com [Cosign](https://docs.sigstore.dev/cosign/signing/signing_with_blobs/), envia as duas imagens com a tag de versão e assina cada digest.
 5. Depois de assinar as duas imagens, a CI compara a versão com as releases estáveis já publicadas. Para a versão mais recente, atualiza `latest` nos dois repositórios e confere se cada digest coincide com o da tag de versão. Builds de PR não alteram `latest`. Em produção, use sempre os digests assinados.
-6. O job `release` cria a [GitHub Release](https://cli.github.com/manual/gh_release_create) com notas automáticas, os digests das imagens e cinco anexos. São os executáveis para Linux AMD64, Linux ARM64 e macOS ARM64, o manifesto e a assinatura. A opção `--verify-tag` exige que a tag já exista.
+6. O job `mirror_app` copia a imagem da aplicação para o GHCR, confere o mesmo digest e assina a referência nesse registry. Usa o `GITHUB_TOKEN` com `packages: write`. No primeiro envio, o GHCR pode criar o pacote com visibilidade privada. [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+7. O job `release` cria a [GitHub Release](https://cli.github.com/manual/gh_release_create) com notas automáticas, os digests das imagens e cinco anexos. São os executáveis para Linux AMD64, Linux ARM64 e macOS ARM64, o manifesto e a assinatura. A opção `--verify-tag` exige que a tag já exista.
 
 Se alguma etapa falhar, confira o resumo da execução, os dois repositórios de imagens e eventuais rascunhos no GitHub. Não promova uma versão incompleta nem mova a tag. Investigue a causa antes de preparar uma nova versão.
 

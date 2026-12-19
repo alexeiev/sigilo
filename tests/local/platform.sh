@@ -25,6 +25,7 @@ openshift_postgres=postgres.podSecurityContext.fsGroup=null,postgres.securityCon
 helm lint "$chart" --strict --set "$openshift,$openshift_postgres,application.pdb.enabled=false"
 helm package "$chart" -d "$tmp" >/dev/null
 package=("$tmp"/sigilo-*.tgz)
+tar -xf "${package[0]}" -C "$tmp" sigilo/values-kind.yaml sigilo/values-openshift.yaml sigilo/values-kubernetes.yaml
 if [[ -n "${SIGILO_CHART_OUTPUT:-}" ]]; then
   mkdir -p "$SIGILO_CHART_OUTPUT"
   cp "${package[0]}" "$SIGILO_CHART_OUTPUT/"
@@ -35,10 +36,10 @@ render --set "$openshift,$external,application.pdb.enabled=false" > "$tmp/sno.ya
 render --set "$openshift,$external,global.host=custom,exposure.route.termination=reencrypt,exposure.route.destinationCA=test-ca" > "$tmp/reencrypt.yaml"
 render --set "$external,global.platform=openshift,global.host=full.example.net" > "$tmp/full.yaml"
 render --set "$external" > "$tmp/kubernetes.yaml"
-render > "$tmp/postgres.yaml"
-render --set "$openshift,$openshift_postgres,application.pdb.enabled=false" > "$tmp/postgres-ocp.yaml"
+render -f "$tmp/sigilo/values-kind.yaml" > "$tmp/postgres.yaml"
+render -f "$tmp/sigilo/values-openshift.yaml" --set application.pdb.enabled=false > "$tmp/postgres-ocp.yaml"
 edge=global.host=external.example.org,network.ingress.namespace=controllers
-render --set "$edge,exposure.ingress.className=haproxy" > "$tmp/ingress.yaml"
+render -f "$tmp/sigilo/values-kubernetes.yaml" > "$tmp/ingress.yaml"
 render --set "$edge,exposure.ingress.className=traefik,exposure.ingress.controller=traefik,exposure.ingress.tlsSecretName=edge-tls,exposure.ingress.serversTransport=validated@file" > "$tmp/traefik.yaml"
 render --set "$edge,exposure.type=gateway,exposure.gateway.name=edge,exposure.gateway.sectionName=tls" > "$tmp/tls.yaml"
 for invalid in global.platform=openshift global.platform=unknown exposure.type=route \
@@ -83,6 +84,28 @@ const listedImages = parseAllDocuments(chart.annotations['artifacthub.io/images'
 const resource = (docs, kind, name = 'sigilo-gateway') => docs.find(r => r.kind === kind && r.metadata.name === name);
 const bundled = readResources('postgres.yaml');
 const bundledOpenShift = readResources('postgres-ocp.yaml');
+const gatewayPod = docs => resource(docs, 'Deployment').spec.template.spec;
+const gatewayEnv = docs => new Map(gatewayPod(docs).containers[0].env.map(({name, value}) => [name, value]));
+assert.equal(gatewayEnv(bundled).get('SIGILO_LOCAL_SETUP_ADDR'), '127.0.0.1:9444');
+assert.equal(gatewayEnv(bundled).has('SIGILO_DEV_ADMIN_BOOTSTRAP_FILE'), false);
+assert.equal(resource(bundled, 'Secret', 'sigilo-admin-setup'), undefined);
+assert.deepEqual(resource(bundled, 'Service').spec.ports.find(p => p.name === 'setup'), {
+  name: 'setup', port: 9444, targetPort: 9444
+});
+for (const exposed of [bundledOpenShift, readResources('ingress.yaml')]) {
+  const setup = resource(exposed, 'Secret', 'sigilo-admin-setup');
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(Buffer.from(setup.data.key, 'base64').toString()));
+  assert.ok(setup.data.key === resource(exposed, 'Secret', '00-sigilo-bootstrap-material').data['admin-key']);
+  const env = gatewayEnv(exposed);
+  assert.equal(env.has('SIGILO_LOCAL_SETUP_ADDR'), false);
+  assert.equal(env.get('SIGILO_DEV_ADMIN_BOOTSTRAP_FILE'), '/run/sigilo-admin/key');
+  const pod = gatewayPod(exposed);
+  assert.equal(pod.volumes.find(v => v.name === 'dev-admin-bootstrap').secret.secretName, setup.metadata.name);
+  assert.deepEqual(pod.containers[0].volumeMounts.find(v => v.name === 'dev-admin-bootstrap'), {
+    name: 'dev-admin-bootstrap', mountPath: '/run/sigilo-admin', readOnly: true
+  });
+  assert.equal(resource(exposed, 'Service').spec.ports.some(p => p.name === 'setup'), false);
+}
 const databaseName = 'sigilo-postgres';
 const database = resource(bundled, 'StatefulSet', databaseName);
 assert.equal(resource(kube, 'StatefulSet', databaseName), undefined);
@@ -124,9 +147,12 @@ for (const container of [...ocpDatabase.containers, ...ocpDatabase.initContainer
 const origin = docs => resource(docs, 'Deployment').spec.template.spec.containers[0].env.find(v => v.name === 'SIGILO_PUBLIC_ORIGIN').value;
 assert.equal(origin(standard), 'https://sigilo.example.invalid');
 assert.equal(origin(readResources('full.yaml')), 'https://full.example.net');
+assert.equal(origin(bundled), 'https://sigilo.test');
+assert.equal(resource(bundledOpenShift, 'Route').spec.host, 'sigilo.apps.example.org');
 const custom = readResources('reencrypt.yaml');
 assert.equal(origin(custom), 'https://custom.example.invalid');
 assert.equal(resource(custom, 'Route').spec.tls.destinationCACertificate, 'test-ca');
+assert.equal(resource(custom, 'Route').spec.tls.insecureEdgeTerminationPolicy, 'Redirect');
 assert.equal(origin(kube), 'https://sigilo-gateway.sigilo.svc');
 assert.equal(kube.some(r => ['Ingress','Route','TLSRoute'].includes(r.kind) || r.metadata.name === 'sigilo-router'), false);
 assert.equal(JSON.stringify(kube).includes('openshift'), false);
@@ -135,8 +161,8 @@ assert.deepEqual(dns.to[0].podSelector.matchLabels, {'k8s-app':'kube-dns'});
 assert.equal(dns.to[0].namespaceSelector.matchLabels['kubernetes.io/metadata.name'], 'kube-system');
 const ingress = readResources('ingress.yaml');
 assert.equal(resource(ingress, 'Ingress').metadata.annotations['haproxy.org/ssl-passthrough'], 'true');
-assert.equal(resource(ingress, 'Ingress').spec.rules[0].host, 'external.example.org');
-assert.equal(resource(ingress, 'NetworkPolicy', 'sigilo-router').spec.ingress[0].from[0].namespaceSelector.matchLabels['kubernetes.io/metadata.name'], 'controllers');
+assert.equal(resource(ingress, 'Ingress').spec.rules[0].host, 'sigilo.example.org');
+assert.equal(resource(ingress, 'NetworkPolicy', 'sigilo-router').spec.ingress[0].from[0].namespaceSelector.matchLabels['kubernetes.io/metadata.name'], 'haproxy-controller');
 const traefik = readResources('traefik.yaml');
 assert.equal(resource(traefik, 'Service').metadata.annotations['traefik.ingress.kubernetes.io/service.serversscheme'], 'https');
 assert.equal(resource(traefik, 'Ingress').spec.tls[0].secretName, 'edge-tls');
@@ -155,7 +181,7 @@ assert.deepEqual(routes[0].spec, {
   host: 'sigilo.example.invalid',
   to: { kind: 'Service', name: 'sigilo-gateway' },
   port: { targetPort: 'https' },
-  tls: { termination: 'passthrough', insecureEdgeTerminationPolicy: 'None' }
+  tls: { termination: 'passthrough', insecureEdgeTerminationPolicy: 'Redirect' }
 });
 const alerts = resources.find(r => r.kind === 'PrometheusRule');
 assert.equal(alerts.spec.groups[0].rules.length, 2);
@@ -391,7 +417,7 @@ kube -n sigilo-postgres-test label namespace sigilo-postgres-test pod-security.k
 db_kube() { kube -n sigilo-postgres-test "$@"; }
 install_sigilo() {
   helm upgrade --install sigilo "${package[0]}" --kubeconfig "$tmp/kubeconfig" --namespace sigilo-postgres-test \
-    --create-namespace --set global.host=sigilo.test,application.replicas=1 \
+    --create-namespace -f "$tmp/sigilo/values-kind.yaml" \
     --set "images.app.repository=$app_repository,images.app.digest=$app_digest" --wait --wait-for-jobs "$@"
 }
 show_install_state() {
@@ -501,7 +527,7 @@ wait_for_apps
 test -z "$(db_kube get configmap "$lease_name" -o 'jsonpath={.data.approved-started}')"
 test "$(audit_row)" = 1
 db_kube get secret sigilo-gateway-files -o jsonpath='{.data.core-ca\.crt}' | base64 -d > "$tmp/accounts-ca.crt"
-db_kube port-forward --address 127.0.0.1 deployment/sigilo-gateway :9444 :8443 > "$tmp/accounts-forward.log" 2>&1 &
+db_kube port-forward --address 127.0.0.1 service/sigilo-gateway :setup :https > "$tmp/accounts-forward.log" 2>&1 &
 account_forward_pid=$!
 for _ in {1..30}; do
   accounts_port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9][0-9]*\) -> 8443$/\1/p' "$tmp/accounts-forward.log")

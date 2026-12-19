@@ -193,6 +193,7 @@ jobs:
     if: needs.secrets.outputs.docker_tag != ''
     outputs:
       latest: ${{ steps.latest.outputs.promote }}
+      app_digest: ${{ steps.dockerhub.outputs.app_digest }}
     environment: dockerhub
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -255,6 +256,7 @@ jobs:
           test -n "$USERNAME" && test -n "$TOKEN" || exit 1
           printf '%s' "$TOKEN" | docker login docker.io --username "$USERNAME" --password-stdin
       - name: Publicar e assinar por digest
+        id: dockerhub
         env:
           NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
           IMAGE_TAG: ${{ needs.secrets.outputs.docker_tag }}
@@ -269,6 +271,9 @@ jobs:
             cosign sign --yes "$repo@$digest"
             echo "$digest" > "$RUNNER_TEMP/$image.digest"
             echo "- \`$repo:$IMAGE_TAG\` → \`$repo@$digest\`" | tee -a "$GITHUB_STEP_SUMMARY" cli/images.md
+            if [[ "$image" == sigilo ]]; then
+              echo "app_digest=$digest" >> "$GITHUB_OUTPUT"
+            fi
           done
       - name: Atualizar latest com as duas imagens assinadas
         if: steps.latest.outputs.promote == 'true'
@@ -294,9 +299,56 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  mirror_app:
+    name: Publicar imagem no GHCR
+    needs: publish
+    if: github.repository == 'alexeiev/sigilo' && github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Copiar e verificar o digest da imagem da aplicação
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.publish.outputs.app_digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@$GITHUB_REF"
+          issuer=https://token.actions.githubusercontent.com
+          source="docker.io/ceievfa/sigilo@$DIGEST"
+          destination="ghcr.io/$GITHUB_REPOSITORY"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$source" >/dev/null
+          cd "$RUNNER_TEMP"
+          curl -fsSLo oras.tar.gz https://github.com/oras-project/oras/releases/download/v1.4.0/oras_1.4.0_linux_amd64.tar.gz
+          echo 'd8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1  oras.tar.gz' | sha256sum -c -
+          tar xzf oras.tar.gz oras
+          export DOCKER_CONFIG="$RUNNER_TEMP/registry"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          tag="$destination:$GITHUB_REF_NAME"
+          if current=$(./oras resolve "$tag" 2>lookup.log); then
+            [[ "$current" == "$DIGEST" ]]
+          else
+            grep -Eiq 'not found|manifest unknown|name unknown|404|denied: requested access to the resource is denied' lookup.log || { cat lookup.log >&2; exit 1; }
+            ./oras copy "$source" "$tag"
+          fi
+          [[ "$(./oras resolve "$tag")" == "$DIGEST" ]]
+          cosign sign --yes "$destination@$DIGEST"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$destination@$DIGEST" >/dev/null
+          echo "Imagem GHCR $tag → $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
   release:
     name: Criar GitHub Release
-    needs: publish
+    needs: [publish, mirror_app]
     if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -309,10 +361,12 @@ jobs:
       - name: Publicar binários, manifesto e assinatura
         env:
           GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.publish.outputs.app_digest }}
         run: |
           sha256sum -c sigiloctl-sha256.txt
           printf '\n## Imagens assinadas\n\n' >> notes.md
           cat images.md >> notes.md
+          printf -- '- \`ghcr.io/%s:%s\` → \`ghcr.io/%s@%s\`\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$DIGEST" >> notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --latest=${{ needs.publish.outputs.latest }} --title "Sigilo $GITHUB_REF_NAME" --generate-notes --notes-file notes.md \
             sigiloctl-linux-amd64 sigiloctl-linux-arm64 sigiloctl-darwin-arm64 \

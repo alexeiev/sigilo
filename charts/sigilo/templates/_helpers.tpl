@@ -34,6 +34,10 @@ capabilities:
 {{- $type -}}
 {{- end -}}
 
+{{- define "sigilo.setupSecret" -}}
+{{- printf "%s-admin-setup" .Release.Name -}}
+{{- end -}}
+
 {{- define "sigilo.host" -}}
 {{- $host := .Values.global.host -}}
 {{- if eq .Values.global.platform "openshift" -}}

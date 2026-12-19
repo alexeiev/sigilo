@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.1
+
+### Aplicação
+
+- O primeiro acesso abre o formulário de criação do administrador no endereço HTTPS da aplicação quando esta é exposta. A chave de instalação protege a criação da primeira conta. Em instalações internas, a configuração continua disponível por port-forward do Service.
+
+### Helm 0.3.1
+
+- A Route do OpenShift redireciona HTTP para HTTPS.
+- O pacote inclui `values-kind.yaml`, `values-openshift.yaml` e `values-kubernetes.yaml`. O guia apresenta a instalação por plataforma antes da configuração inicial.
+
 ## 1.1.0
 
 ### Aplicação
