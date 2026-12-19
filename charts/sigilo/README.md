@@ -6,7 +6,7 @@ O chart instala a aplicação e um PostgreSQL dedicado no mesmo namespace. O Pos
 
 ## Instalação
 
-Escolha o ficheiro de valores para o seu ambiente.
+Escolha o ficheiro de `values` para o seu ambiente.
 
 | Plataforma | Ficheiro | Acesso |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ kubectl get storageclass
 
 Por padrão, o PVC pede **10 GiB** e usa a StorageClass padrão. Para selecionar outra classe ou ajustar o tamanho, edite `postgres.storage.className` e `postgres.storage.requestedSize` no ficheiro da plataforma. Se o PVC ficar em `Pending`, consulte os seus eventos com `kubectl -n sigilo describe pvc postgres-data-sigilo-postgres-0`.
 
-### Obter o chart e os ficheiros de valores
+### Obter o chart e os ficheiros de values
 
 Os três ficheiros vêm no pacote Helm a partir da versão **0.3.1**. Descompacte o chart do GHCR e execute os exemplos a partir da pasta que contém `sigilo/`. [Comando helm pull](https://helm.sh/docs/helm/helm_pull/)
 
@@ -114,9 +114,9 @@ Abra `https://localhost:9444` para escolher e confirmar a senha inicial de `admi
 
 Após criar a primeira conta, entre no Sigilo e use **Utilizadores** para gerir contas locais. Atribua **User** para criar e gerir os próprios links, **Auditor** para consultar o histórico global e os indicadores, ou **Admin** para gerir também contas e provedores. Um provedor externo é opcional. Para conferir a instalação, crie um segredo fictício e confirme que o mesmo link só pode ser revelado uma vez.
 
-## Valores do chart
+## Values do chart
 
-Consulte os [valores padrão comentados](values.yaml) ou execute `helm show values ./sigilo`. Os ficheiros por plataforma aplicam apenas os ajustes de cada ambiente.
+Consulte o [`values.yaml` comentado](values.yaml) ou execute `helm show values ./sigilo`. Os ficheiros por plataforma aplicam apenas os ajustes de cada ambiente.
 
 ### Plataforma, imagens e recursos
 
