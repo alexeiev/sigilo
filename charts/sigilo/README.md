@@ -227,12 +227,12 @@ Defina `postgres.enabled: false`. O chart usa os Secrets e a lease da instalaç�
 
 | Item | Como configurar |
 | --- | --- |
-| Esquema e contas | Execute `/opt/sigilo/bin/migrate` da imagem do Sigilo com `SIGILO_MIGRATION_DSN_FILE` a apontar para o DSN do proprietário do banco. Aplique os [grants do Gateway e do núcleo](https://github.com/alexeiev/sigilo/tree/v1.1.0/backend/db) a duas contas distintas. Os DSNs de execução usam essas contas com `sslmode=verify-full` e a CA montada nos Secrets. |
+| Esquema e contas | Execute `/opt/sigilo/bin/migrate` da imagem do Sigilo com `SIGILO_MIGRATION_DSN_FILE` a apontar para o DSN do proprietário do banco. Aplique os [grants do Gateway e do núcleo](https://github.com/alexeiev/sigilo/tree/v1.1.1/backend/db) a duas contas distintas. Os DSNs de execução usam essas contas com `sslmode=verify-full` e a CA montada nos Secrets. |
 | Política e acessos | Inicialize a geração e a política ativa em `control.system_state`, `control.policy_versions` e `control.policy_current`. Cadastre os utilizadores autorizados pelo identificador do provedor, emissor e subject. Atribua as capacidades necessárias, como `create` e `recipient`. |
 | Provedor de identidade | Configure um cliente dedicado por provedor. Para Keycloak, use OIDC Authorization Code com PKCE S256 e registe o callback exato `https://<host>/auth/callback/<id>`. |
 | Lease operacional | Uma autoridade externa emite `lease.json` no ConfigMap `sigilo-active-lease`. Use a `generation` do banco, `primary_started_at` igual ao início do primário e `not_after` futuro, com validade de até 15 minutos. Sincronize os relógios e coordene a renovação com a substituição controlada dos pods do núcleo e do Gateway. |
 
-O [ensaio local de referência](https://github.com/alexeiev/sigilo/blob/v1.1.0/tests/local/run-core.sh) mostra como inicializar a geração e a política num banco descartável.
+O [ensaio local de referência](https://github.com/alexeiev/sigilo/blob/v1.1.1/tests/local/run-core.sh) mostra como inicializar a geração e a política num banco descartável.
 
 ### Secrets e certificados do modo externo
 
@@ -245,7 +245,7 @@ Crie quatro Secrets distintos no namespace da release. O Helm referencia os nome
 | `sigilo-payload-files` | `server.crt`, `server.key`, `client-ca.crt` e `users.acl` para o Valkey de envelopes. |
 | `sigilo-sessions-files` | `server.crt`, `server.key`, `client-ca.crt` e `users.acl` para o Valkey de sessões, com credenciais próprias. |
 
-Em passthrough, o certificado do Gateway cobre o host que os utilizadores abrem. Os certificados internos cobrem os nomes `sigilo-core.sigilo.svc`, `sigilo-payload.sigilo.svc` e `sigilo-sessions.sigilo.svc` para os nomes de exemplo. Inclua a URI `spiffe://sigilo.test/gateway` no certificado cliente que o Gateway usa para se ligar ao núcleo. Os dois Valkeys exigem TLS mútuo e senha. Use ACLs distintas e restritas a cada serviço. Os [testes do núcleo](https://github.com/alexeiev/sigilo/blob/v1.1.0/tests/local/smoke.sh) e de [autenticação](https://github.com/alexeiev/sigilo/blob/v1.1.0/tests/local/run-auth.sh) mostram as ACLs usadas em laboratório.
+Em passthrough, o certificado do Gateway cobre o host que os utilizadores abrem. Os certificados internos cobrem os nomes `sigilo-core.sigilo.svc`, `sigilo-payload.sigilo.svc` e `sigilo-sessions.sigilo.svc` para os nomes de exemplo. Inclua a URI `spiffe://sigilo.test/gateway` no certificado cliente que o Gateway usa para se ligar ao núcleo. Os dois Valkeys exigem TLS mútuo e senha. Use ACLs distintas e restritas a cada serviço. Os [testes do núcleo](https://github.com/alexeiev/sigilo/blob/v1.1.1/tests/local/smoke.sh) e de [autenticação](https://github.com/alexeiev/sigilo/blob/v1.1.1/tests/local/run-auth.sh) mostram as ACLs usadas em laboratório.
 
 Exemplo de `auth.json` para Keycloak, com o callback `https://<host>/auth/callback/keycloak`.
 
