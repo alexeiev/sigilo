@@ -83,6 +83,28 @@ const listedImages = parseAllDocuments(chart.annotations['artifacthub.io/images'
 const resource = (docs, kind, name = 'sigilo-gateway') => docs.find(r => r.kind === kind && r.metadata.name === name);
 const bundled = readResources('postgres.yaml');
 const bundledOpenShift = readResources('postgres-ocp.yaml');
+const gatewayPod = docs => resource(docs, 'Deployment').spec.template.spec;
+const gatewayEnv = docs => new Map(gatewayPod(docs).containers[0].env.map(({name, value}) => [name, value]));
+assert.equal(gatewayEnv(bundled).get('SIGILO_LOCAL_SETUP_ADDR'), '127.0.0.1:9444');
+assert.equal(gatewayEnv(bundled).has('SIGILO_DEV_ADMIN_BOOTSTRAP_FILE'), false);
+assert.equal(resource(bundled, 'Secret', 'sigilo-admin-setup'), undefined);
+assert.deepEqual(resource(bundled, 'Service').spec.ports.find(p => p.name === 'setup'), {
+  name: 'setup', port: 9444, targetPort: 9444
+});
+for (const exposed of [bundledOpenShift, readResources('ingress.yaml')]) {
+  const setup = resource(exposed, 'Secret', 'sigilo-admin-setup');
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(Buffer.from(setup.data.key, 'base64').toString()));
+  assert.ok(setup.data.key === resource(exposed, 'Secret', '00-sigilo-bootstrap-material').data['admin-key']);
+  const env = gatewayEnv(exposed);
+  assert.equal(env.has('SIGILO_LOCAL_SETUP_ADDR'), false);
+  assert.equal(env.get('SIGILO_DEV_ADMIN_BOOTSTRAP_FILE'), '/run/sigilo-admin/key');
+  const pod = gatewayPod(exposed);
+  assert.equal(pod.volumes.find(v => v.name === 'dev-admin-bootstrap').secret.secretName, setup.metadata.name);
+  assert.deepEqual(pod.containers[0].volumeMounts.find(v => v.name === 'dev-admin-bootstrap'), {
+    name: 'dev-admin-bootstrap', mountPath: '/run/sigilo-admin', readOnly: true
+  });
+  assert.equal(resource(exposed, 'Service').spec.ports.some(p => p.name === 'setup'), false);
+}
 const databaseName = 'sigilo-postgres';
 const database = resource(bundled, 'StatefulSet', databaseName);
 assert.equal(resource(kube, 'StatefulSet', databaseName), undefined);
@@ -127,6 +149,7 @@ assert.equal(origin(readResources('full.yaml')), 'https://full.example.net');
 const custom = readResources('reencrypt.yaml');
 assert.equal(origin(custom), 'https://custom.example.invalid');
 assert.equal(resource(custom, 'Route').spec.tls.destinationCACertificate, 'test-ca');
+assert.equal(resource(custom, 'Route').spec.tls.insecureEdgeTerminationPolicy, 'Redirect');
 assert.equal(origin(kube), 'https://sigilo-gateway.sigilo.svc');
 assert.equal(kube.some(r => ['Ingress','Route','TLSRoute'].includes(r.kind) || r.metadata.name === 'sigilo-router'), false);
 assert.equal(JSON.stringify(kube).includes('openshift'), false);
@@ -155,7 +178,7 @@ assert.deepEqual(routes[0].spec, {
   host: 'sigilo.example.invalid',
   to: { kind: 'Service', name: 'sigilo-gateway' },
   port: { targetPort: 'https' },
-  tls: { termination: 'passthrough', insecureEdgeTerminationPolicy: 'None' }
+  tls: { termination: 'passthrough', insecureEdgeTerminationPolicy: 'Redirect' }
 });
 const alerts = resources.find(r => r.kind === 'PrometheusRule');
 assert.equal(alerts.spec.groups[0].rules.length, 2);
@@ -501,7 +524,7 @@ wait_for_apps
 test -z "$(db_kube get configmap "$lease_name" -o 'jsonpath={.data.approved-started}')"
 test "$(audit_row)" = 1
 db_kube get secret sigilo-gateway-files -o jsonpath='{.data.core-ca\.crt}' | base64 -d > "$tmp/accounts-ca.crt"
-db_kube port-forward --address 127.0.0.1 deployment/sigilo-gateway :9444 :8443 > "$tmp/accounts-forward.log" 2>&1 &
+db_kube port-forward --address 127.0.0.1 service/sigilo-gateway :setup :https > "$tmp/accounts-forward.log" 2>&1 &
 account_forward_pid=$!
 for _ in {1..30}; do
   accounts_port=$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9][0-9]*\) -> 8443$/\1/p' "$tmp/accounts-forward.log")

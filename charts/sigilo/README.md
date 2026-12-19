@@ -16,13 +16,19 @@ Use um único comando Helm da plataforma com `--wait --wait-for-jobs`. O Job de 
 
 ### Primeiro acesso
 
-Crie a primeira conta pela tela **Bem-vindo ao Sigilo**. Use uma conta Kubernetes com permissão de encaminhar portas do pod do Gateway:
+**Com exposição HTTPS.** Abra o endereço do Sigilo. Na tela **Bem-vindo ao Sigilo**, introduza a chave de instalação e escolha e confirme a senha de `admin`. Obtenha a chave com uma conta autorizada a ler o Secret da release. No OpenShift, pode usar `oc` no mesmo comando.
 
 ```bash
-kubectl -n sigilo port-forward deployment/sigilo-gateway 9444:9444
+kubectl -n sigilo get secret sigilo-admin-setup -o jsonpath='{.data.key}' | base64 -d
 ```
 
-Em OpenShift, pode usar `oc` no mesmo comando. Abra `https://localhost:9444`, escolha uma senha para `admin` e siga o link para entrar na URL da aplicação. O listener de configuração aceita ligações apenas pelo loopback do pod e a criação é encerrada após a primeira conta. Em **Utilizadores**, o administrador pode criar contas locais com os papéis **Admin**, **User** ou **Auditor**. Um provedor externo é opcional.
+**Sem exposição (`exposure.type: none`).** Encaminhe a porta de configuração pelo Service do Gateway. Abra `https://localhost:9444`, escolha e confirme a senha de `admin` e siga o link para entrar no Sigilo. O listener de configuração aceita ligações apenas pelo loopback do pod e dispensa a chave de instalação.
+
+```bash
+kubectl -n sigilo port-forward --address 127.0.0.1 service/sigilo-gateway 9444:setup
+```
+
+A configuração inicial é encerrada após a criação da primeira conta. Em **Utilizadores**, o administrador pode criar contas locais com os papéis **Admin**, **User** ou **Auditor**. Um provedor externo é opcional.
 
 Ao criar ou editar uma conta local, preencha a senha e confirme-a. **User** pode criar e gerir os próprios links. **Auditor** pode consultar o histórico global e os indicadores. **Admin** também pode gerir contas e provedores. Desativar, remover ou editar uma conta invalida suas sessões e seus tokens de API. Ao remover uma conta, o histórico de links e de auditoria é preservado.
 
@@ -31,8 +37,6 @@ Para confiar na CA do listener local e, quando aplicável, na CA da URL pública
 ```bash
 kubectl -n sigilo get secret sigilo-gateway-files -o jsonpath='{.data.core-ca\.crt}' | base64 -d > sigilo-ca.crt
 ```
-
-A proposta que inclui contas locais requer uma imagem do Sigilo com a migração de contas locais. Ao testar o chart a partir do Git, configure a referência da imagem candidata.
 
 ### Continuidade do banco integrado
 
@@ -147,7 +151,7 @@ helm upgrade --install sigilo oci://ghcr.io/alexeiev/charts/sigilo \
   --create-namespace -f sigilo-kind.yaml --wait --wait-for-jobs --timeout 15m
 
 kubectl --context kind-sigilo-lab --namespace sigilo \
-  port-forward --address 127.0.0.1 deployment/sigilo-gateway 443:8443 9444:9444
+  port-forward --address 127.0.0.1 service/sigilo-gateway 443:https 9444:setup
 ```
 
 Abra `https://localhost:9444` para criar a conta inicial e entre em `https://sigilo.test` com a CA de teste confiável. O túnel usa a porta local 443 para corresponder à origem HTTPS configurada no chart. Se o sistema reservar essa porta ou exigir privilégios para a abrir, use um controlador de Ingress no kind e siga o exemplo de [Kubernetes](#kubernetes). Use dados fictícios. [Guia do kind](https://kind.sigs.k8s.io/docs/user/quick-start/) · [Referência de port-forward](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_port-forward/).
@@ -177,7 +181,7 @@ postgres:
     runAsGroup: null
 ```
 
-A Route usa TLS passthrough e, neste exemplo, abre em `https://sigilo.apps.example.org`. Se deixar `appsDomain` vazio, uma instalação conectada pode ler `spec.appsDomain` ou `spec.domain` de `ingresses.config.openshift.io/cluster`. A descoberta exige permissão de leitura do recurso. Use o domínio explícito em GitOps ou informe o FQDN completo em `global.host`. Para Single Node OpenShift, acrescente `application.pdb.enabled: false`. [API Ingress do OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/config_apis/ingress-config-openshift-io-v1).
+A Route usa TLS passthrough e redireciona HTTP para HTTPS. Neste exemplo, o primeiro acesso é em `https://sigilo.apps.example.org`. Se deixar `appsDomain` vazio, uma instalação conectada pode ler `spec.appsDomain` ou `spec.domain` de `ingresses.config.openshift.io/cluster`. A descoberta exige permissão de leitura do recurso. Use o domínio explícito em GitOps ou informe o FQDN completo em `global.host`. Para Single Node OpenShift, acrescente `application.pdb.enabled: false`. [API Ingress do OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/config_apis/ingress-config-openshift-io-v1).
 
 ```bash
 helm upgrade --install sigilo oci://ghcr.io/alexeiev/charts/sigilo \
@@ -216,6 +220,8 @@ helm upgrade --install sigilo oci://ghcr.io/alexeiev/charts/sigilo \
   --wait --wait-for-jobs --timeout 15m
 kubectl -n sigilo get ingress sigilo-gateway
 ```
+
+Se o cluster não tiver um controlador para expor a aplicação, configure `exposure.type: none` e siga o exemplo de [port-forward do Service](#kind-para-testes).
 
 Para **Traefik**, use `controller: traefik`, a classe instalada, `tlsSecretName` com o certificado da borda e `serversTransport` com uma referência como `sigilo-verified@kubernetescrd`. Configure o ServersTransport para validar a CA e o SNI do Gateway.
 

@@ -191,7 +191,7 @@ function Home() {
 
   if (!principal) {
     const local = loading ? undefined : providers?.find(provider => provider.kind === 'local');
-    if (local?.setup_url && (local.bootstrap || location.origin === local.setup_url)) {
+    if (local && (local.bootstrap || location.origin === local.setup_url)) {
       return <SignIn providers={[]} problem={problem ? msg[problem] : ''} setup={<LocalLogin provider={local} />} />;
     }
     return <SignIn providers={loading ? null : providers} problem={problem ? msg[problem] : ''}

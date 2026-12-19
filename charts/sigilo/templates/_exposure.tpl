@@ -22,7 +22,7 @@ spec:
     {{- else if $cfg.route.destinationCA }}
       {{- fail "destinationCA requires exposure.route.termination=reencrypt" }}
     {{- end }}
-    insecureEdgeTerminationPolicy: None
+    insecureEdgeTerminationPolicy: Redirect
 {{- else if eq .type "ingress" }}
 {{- $traefik := eq $cfg.ingress.controller "traefik" }}
 {{- if and (not $traefik) (or $cfg.ingress.tlsSecretName $cfg.ingress.serversTransport) }}

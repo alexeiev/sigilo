@@ -6,7 +6,8 @@ import {useLanguage} from './language';
 
 const english = {
   welcome: 'Welcome to Sigilo', start: 'Create a local administrator account to get started.',
-  secureSetup: 'Open the setup page using the Kubernetes port forward shown by Helm.', openSetup: 'Open local setup',
+  secureSetup: 'Open the setup connection indicated during installation.',
+  keyHint: 'Use the installation key provided by the person who deployed Sigilo.',
   ready: 'Administrator account is ready', enter: 'Go to Sigilo',
   username: 'Username', password: 'Password', confirm: 'Confirm password', key: 'Installation key',
   create: 'Create administrator', minimum: 'Use at least 15 characters.',
@@ -15,7 +16,8 @@ const english = {
 };
 const portuguese = {
   welcome: 'Bem-vindo ao Sigilo', start: 'Crie uma conta de administrador local para começar.',
-  secureSetup: 'Abra a página de configuração pelo encaminhamento de porta do Kubernetes indicado pelo Helm.', openSetup: 'Abrir configuração local',
+  secureSetup: 'Abra a ligação de configuração indicada durante a instalação.',
+  keyHint: 'Use a chave de instalação fornecida por quem instalou o Sigilo.',
   ready: 'Conta de administrador pronta', enter: 'Abrir o Sigilo',
   username: 'Nome de utilizador', password: 'Senha', confirm: 'Confirmar senha', key: 'Chave de instalação',
   create: 'Criar administrador', minimum: 'Use pelo menos 15 caracteres.',
@@ -88,13 +90,13 @@ export function LocalLogin({provider, onSignedIn}: {provider: Provider; onSigned
   if (bootstrap && setupOrigin && !setupPage) return <>
     <Title id="access-title" headingLevel="h1" size="2xl">{copy.welcome}</Title>
     <p>{copy.start} {copy.secureSetup}</p>
-    <Button component="a" href={setupOrigin} variant="primary">{copy.openSetup}</Button>
   </>;
 
   return <div className="sigilo-local-signin">
     {bootstrap ? <>
-      <Title id={setupPage ? 'access-title' : undefined} headingLevel={setupPage ? 'h1' : 'h2'} size="2xl">{copy.welcome}</Title>
+      <Title id="access-title" headingLevel="h1" size="2xl">{copy.welcome}</Title>
       <p>{copy.start} {copy.minimum}</p>
+      {!setupPage && <p>{copy.keyHint}</p>}
     </> : <Button variant="secondary" aria-expanded={expanded} aria-controls={expanded ? 'local-signin' : undefined}
       onClick={() => {setExpanded(!expanded); setProblem(undefined);}}>{msg.localAdmin}</Button>}
     {expanded && <Form id="local-signin" onSubmit={event => void submit(event)}>

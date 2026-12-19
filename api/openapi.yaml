@@ -645,7 +645,7 @@ paths:
     post:
       operationId: bootstrapLocalAdministrator
       summary: Criar a primeira conta administrativa local
-      description: No chart com banco integrado, requer o listener HTTPS local de configuração e seu Origin. O perfil de laboratório legado com banco externo usa a chave de instalação configurada pelo operador.
+      description: O acesso pela URL da aplicação exige o Origin da aplicação e a chave de instalação. O listener HTTPS local, quando configurado, aceita somente o seu próprio Origin e dispensa a chave.
       security: []
       requestBody:
         required: true
@@ -660,7 +660,8 @@ paths:
                 password: {type: string, minLength: 15, maxLength: 1024, format: password, writeOnly: true}
                 bootstrap_key: {type: string, pattern: '^[A-Za-z0-9_-]{43}$', writeOnly: true}
       responses:
-        '204': {description: Conta criada. O listener de configuração remete o utilizador à URL da aplicação para entrar.}
+        '204':
+          description: A conta foi criada. Pela URL da aplicação, a resposta também inicia a sessão local. Pelo listener de configuração, o utilizador continua para o login da aplicação.
         '400': {$ref: '#/components/responses/BadRequest'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
