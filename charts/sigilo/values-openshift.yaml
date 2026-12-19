@@ -1,0 +1,19 @@
+global:
+  platform: openshift
+  host: sigilo
+  # Substitua pelo domínio de aplicações do cluster ou use o FQDN em host.
+  appsDomain: apps.example.org
+
+# A Route usa passthrough por padrão e redireciona HTTP para HTTPS.
+exposure:
+  type: route
+
+# Deixa a SCC restricted-v2 atribuir o UID e o grupo do PostgreSQL.
+postgres:
+  podSecurityContext:
+    fsGroup: null
+  securityContext:
+    runAsUser: null
+    runAsGroup: null
+
+# Em Single Node OpenShift, use application.pdb.enabled: false.

@@ -1,0 +1,16 @@
+global:
+  platform: kubernetes
+  # Substitua pelo nome DNS que aponta para o seu controlador de Ingress.
+  host: sigilo.example.org
+
+exposure:
+  type: ingress
+  ingress:
+    # Use uma instalação de HAProxy Technologies com TLS passthrough.
+    className: haproxy
+    controller: haproxy
+
+network:
+  ingress:
+    # Use o namespace onde correm os pods do controlador.
+    namespace: haproxy-controller

@@ -1,18 +1,26 @@
 Sigilo {{ .Chart.AppVersion }} · {{ .Values.global.platform }} · {{ include "sigilo.exposure" . }}
 
-Confira os pods e a origem HTTPS no namespace {{ .Release.Namespace }} antes de abrir o tráfego.
+Confira os pods no namespace {{ .Release.Namespace }}.
 kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
 {{ if eq (include "sigilo.exposure" .) "route" }}
 oc -n {{ .Release.Namespace }} get route {{ .Release.Name }}-gateway
 {{ end }}
 
 {{- if .Values.postgres.enabled }}
+{{- if eq (include "sigilo.exposure" .) "none" }}
 
-Para criar a primeira conta de administrador, encaminhe a porta de configuração:
-kubectl -n {{ .Release.Namespace }} port-forward deployment/{{ .Release.Name }}-gateway 9444:9444
+Para criar a primeira conta, encaminhe a porta de configuração do Service:
+kubectl -n {{ .Release.Namespace }} port-forward --address 127.0.0.1 service/{{ .Release.Name }}-gateway 9444:setup
 
-Abra https://localhost:9444, escolha a senha e depois entre em https://{{ include "sigilo.host" . }}.
+Abra https://localhost:9444 e escolha a senha de admin. Para aceder à aplicação pela rede interna, use https://{{ include "sigilo.host" . }}.
+{{- else }}
 
-Para confiar na configuração local e no TLS de borda do chart, a CA está no Secret {{ .Values.security.secrets.gateway }},
-chave "core-ca.crt". Confie nessa CA no navegador de teste.
+Abra https://{{ include "sigilo.host" . }} para criar a primeira conta de administrador.
+Obtenha a chave com uma conta autorizada a ler o Secret de instalação:
+kubectl -n {{ .Release.Namespace }} get secret {{ include "sigilo.setupSecret" . }} -o jsonpath='{.data.key}' | base64 -d
+
+Introduza a chave e escolha a senha no formulário do Sigilo.
+{{- end }}
+
+Quando o Gateway usa a CA do chart, confie no certificado da chave "core-ca.crt" do Secret {{ .Values.security.secrets.gateway }}.
 {{- end }}
