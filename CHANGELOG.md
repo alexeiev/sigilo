@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.3
+
+### sigiloctl
+
+- A ajuda do comando `create` e o guia web incluem um exemplo de Ansible para criar um link de uso único, registrar o resultado e enviá-lo por e-mail.
+
 ## 1.1.1
 
 ### Aplicação
