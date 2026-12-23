@@ -38,6 +38,8 @@ render --set "$external,global.platform=openshift,global.host=full.example.net" 
 render --set "$external" > "$tmp/kubernetes.yaml"
 render -f "$tmp/sigilo/values-kind.yaml" > "$tmp/postgres.yaml"
 render -f "$tmp/sigilo/values-openshift.yaml" --set application.pdb.enabled=false > "$tmp/postgres-ocp.yaml"
+render --set "$openshift,$external,network.ingress.namespace=custom-router,network.ingress.podLabels.app=router" > "$tmp/custom-router.yaml"
+render -f "$tmp/sigilo/values-openshift.yaml" --set networkPolicy.enabled=false > "$tmp/policies-disabled.yaml"
 edge=global.host=external.example.org,network.ingress.namespace=controllers
 render -f "$tmp/sigilo/values-kubernetes.yaml" > "$tmp/ingress.yaml"
 render --set "$edge,exposure.ingress.className=traefik,exposure.ingress.controller=traefik,exposure.ingress.tlsSecretName=edge-tls,exposure.ingress.serversTransport=validated@file" > "$tmp/traefik.yaml"
@@ -84,6 +86,19 @@ const listedImages = parseAllDocuments(chart.annotations['artifacthub.io/images'
 const resource = (docs, kind, name = 'sigilo-gateway') => docs.find(r => r.kind === kind && r.metadata.name === name);
 const bundled = readResources('postgres.yaml');
 const bundledOpenShift = readResources('postgres-ocp.yaml');
+const routerIngress = docs => resource(docs, 'NetworkPolicy', 'sigilo-router').spec.ingress;
+assert.deepEqual(routerIngress(bundledOpenShift), [{
+  from: [{namespaceSelector: {matchLabels: {'policy-group.network.openshift.io/ingress': ''}}}],
+  ports: [{protocol: 'TCP', port: 8443}],
+}]);
+assert.deepEqual(routerIngress(readResources('custom-router.yaml'))[0].from, [{
+  namespaceSelector: {matchLabels: {'kubernetes.io/metadata.name': 'custom-router'}},
+  podSelector: {matchLabels: {app: 'router'}},
+}]);
+const withoutPolicies = readResources('policies-disabled.yaml');
+assert.equal(withoutPolicies.some(r => r.kind === 'NetworkPolicy'), false);
+assert.ok(resource(withoutPolicies, 'StatefulSet', 'sigilo-postgres'));
+assert.ok(resource(withoutPolicies, 'Route'));
 const gatewayPod = docs => resource(docs, 'Deployment').spec.template.spec;
 const gatewayEnv = docs => new Map(gatewayPod(docs).containers[0].env.map(({name, value}) => [name, value]));
 assert.equal(gatewayEnv(bundled).get('SIGILO_LOCAL_SETUP_ADDR'), '127.0.0.1:9444');

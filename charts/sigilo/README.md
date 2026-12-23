@@ -14,7 +14,7 @@ Escolha o ficheiro de `values` para o seu ambiente.
 | [OpenShift](#openshift) | [values-openshift.yaml](values-openshift.yaml) | Route com redirecionamento de HTTP para HTTPS |
 | [Kubernetes](#kubernetes) | [values-kubernetes.yaml](values-kubernetes.yaml) | Ingress HTTPS ou port-forward sem Ingress |
 
-Use Helm, `kubectl` ou `oc`, nós **Linux AMD64** com acesso ao Docker Hub e um CNI que aplique NetworkPolicies. Use um namespace dedicado. O chart aplica uma política de negação padrão a todos os pods desse namespace. No contexto do cluster escolhido, confirme se existe uma StorageClass com espaço para o PostgreSQL.
+Use Helm, `kubectl` ou `oc` e nós **Linux AMD64** com acesso ao Docker Hub. Por padrão, o chart usa NetworkPolicies com negação de tráfego em todo o namespace. Use um namespace dedicado e um CNI que aplique essas políticas. Se gerir as políticas fora do chart, configure `networkPolicy.enabled: false`. No contexto do cluster escolhido, confirme se existe uma StorageClass com espaço para o PostgreSQL.
 
 ```bash
 kubectl get storageclass
@@ -185,8 +185,9 @@ O chart retém o PVC criado pelo StatefulSet após a remoção da release. O ban
 | `network.dns.namespace` | `""` | Vazio seleciona `kube-system` em Kubernetes e `openshift-dns` em OpenShift. |
 | `network.dns.podLabels` | `{}` | Vazio seleciona `k8s-app: kube-dns` em Kubernetes e `dns.operator.openshift.io/daemonset-dns: default` em OpenShift. |
 | `network.dns.ports` | `[]` | Vazio permite 53 em Kubernetes e 53 e 5353 em OpenShift, por UDP e TCP. |
-| `network.ingress.namespace` | `""` | Com Route, vazio usa `openshift-ingress`. Com Ingress ou Gateway API, informe o namespace dos pods que encaminham a ligação. |
-| `network.ingress.podLabels` | `{}` | Vazio permite entrada no Gateway a partir de todos os pods do namespace selecionado. Use labels para restringir aos pods do controlador. |
+| `networkPolicy.enabled` | `true` | Gera todas as NetworkPolicies do chart, incluindo a do PostgreSQL integrado. Use `false` para gerir essas políticas externamente. |
+| `network.ingress.namespace` | `""` | Para Routes, quando o namespace e os labels estão vazios, seleciona a origem pelo label `policy-group.network.openshift.io/ingress: ""`. Informe o namespace para usar um router customizado ou para expor por Ingress ou Gateway API com as policies habilitadas. |
+| `network.ingress.podLabels` | `{}` | Restringe a origem aos pods do controlador no namespace selecionado. Para Routes com labels e sem namespace explícito, usa `openshift-ingress`. |
 | `network.identityEgressCIDRs` | `[]` | CIDRs de destino para saída TCP 443 do Gateway até o IdP. Vazio não cria essa permissão. |
 | `security.fsGroup` | `1001` | Grupo aplicado em Kubernetes para acesso aos volumes. Em OpenShift, o grupo é atribuído pela SCC. |
 | `security.secrets.gateway` | `sigilo-gateway-files` | Nome do Secret do Gateway. |
