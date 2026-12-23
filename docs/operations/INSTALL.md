@@ -1,6 +1,6 @@
 # Instalar o Sigilo no Kubernetes e OpenShift
 
-O chart **0.3.1** usa as imagens Linux AMD64 da [release v1.1.1](https://github.com/alexeiev/sigilo/releases/tag/v1.1.1). Use o [manual do chart](../../charts/sigilo/README.md) para instalar em kind, OpenShift ou Kubernetes. Este guia complementa o manual com verificações da infraestrutura e das imagens.
+O chart **0.3.2** usa as imagens Linux AMD64 da [release v1.1.3](https://github.com/alexeiev/sigilo/releases/tag/v1.1.3). Use o [manual do chart](../../charts/sigilo/README.md) para instalar em kind, OpenShift ou Kubernetes. Este guia complementa o manual com verificações da infraestrutura e das imagens.
 
 ## Conferir as imagens
 
@@ -8,8 +8,8 @@ Os [valores padrão](../../charts/sigilo/values.yaml) já fixam as referências 
 
 | Workloads | Imagem por digest |
 | --- | --- |
-| Gateway e núcleo | `docker.io/ceievfa/sigilo@sha256:8734b504958e471e1f8c3f181a30a0e44ba0c0e85b2c4cdd09da637bcb850087` |
-| Envelopes e sessões | `docker.io/ceievfa/sigilo-valkey@sha256:79ea862cb4b53da5bf57fcbc50cddd617e1980da9277c8af599ca41481796bb5` |
+| Gateway e núcleo | `docker.io/ceievfa/sigilo@sha256:b073629af2cbccd64ff611c0bb56d3174ecc3a70447ed4d6ed0aef2a80bda1f8` |
+| Envelopes e sessões | `docker.io/ceievfa/sigilo-valkey@sha256:4005808587187dbf983b14ed9dd070d024dee598e4b9db795c434f372db52e09` |
 
 Na raiz do projeto, use Bash, Helm e Cosign 3. A verificação abaixo renderiza com `postgres.enabled=false` para identificar as duas imagens Sigilo. Confira a versão do chart e verifique as duas referências renderizadas contra a identidade da release. Esta etapa é local e consulta os registros de imagens e assinaturas.
 
@@ -24,7 +24,7 @@ Na raiz do projeto, use Bash, Helm e Cosign 3. A verificação abaixo renderiza 
   while read -r imagem; do
     echo "$imagem"
     cosign verify \
-      --certificate-identity 'https://github.com/alexeiev/sigilo/.github/workflows/ci.yml@refs/tags/v1.1.1' \
+      --certificate-identity 'https://github.com/alexeiev/sigilo/.github/workflows/ci.yml@refs/tags/v1.1.3' \
       --certificate-oidc-issuer https://token.actions.githubusercontent.com \
       "$imagem"
   done <<< "$imagens"

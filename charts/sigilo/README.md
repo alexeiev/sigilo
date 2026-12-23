@@ -27,7 +27,7 @@ Por padrão, o PVC pede **10 GiB** e usa a StorageClass padrão. Para selecionar
 Os três ficheiros vêm no pacote Helm a partir da versão **0.3.1**. Descompacte o chart do GHCR e execute os exemplos a partir da pasta que contém `sigilo/`. [Comando helm pull](https://helm.sh/docs/helm/helm_pull/)
 
 ```bash
-helm pull oci://ghcr.io/alexeiev/charts/sigilo --version 0.3.1 --untar
+helm pull oci://ghcr.io/alexeiev/charts/sigilo --version 0.3.2 --untar
 ```
 
 Se já tem o repositório, execute os exemplos a partir da pasta `charts/` do checkout. Em ambos os casos, use o ficheiro `./sigilo/values-*.yaml` correspondente. Os exemplos usam `sigilo` como nome da release e do namespace.
@@ -293,7 +293,7 @@ Use Cosign 3 e o digest publicado para o chart no GHCR. Defina `CHART_DIGEST` co
 
 ```bash
 cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/alexeiev/sigilo/.github/workflows/ci.yml@refs/tags/chart-v0.3.1 \
+  --certificate-identity https://github.com/alexeiev/sigilo/.github/workflows/ci.yml@refs/tags/chart-v0.3.2 \
   "ghcr.io/alexeiev/charts/sigilo@${CHART_DIGEST:?}"
 ```
 

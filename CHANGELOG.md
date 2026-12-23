@@ -6,6 +6,11 @@
 
 - A ajuda do comando `create` e o guia web incluem um exemplo de Ansible para criar um link de uso único, registrar o resultado e enviá-lo por e-mail.
 
+### Helm 0.3.2
+
+- A política de entrada das Routes usa o seletor de ingress do OpenShift por padrão e aceita namespace e labels explícitos para routers customizados.
+- A opção `networkPolicy.enabled` permite desativar as NetworkPolicies do chart, incluindo a do PostgreSQL integrado.
+
 ## 1.1.1
 
 ### Aplicação
