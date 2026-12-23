@@ -2,8 +2,8 @@ apiVersion: v2
 name: sigilo
 description: Compartilhamento de segredos de uso único no Kubernetes e OpenShift
 type: application
-version: 0.3.1
-appVersion: "1.1.1"
+version: 0.3.2
+appVersion: "1.1.3"
 home: https://github.com/alexeiev/sigilo
 icon: https://raw.githubusercontent.com/alexeiev/sigilo/f1b11e30746e9c23825b914e3650ebee063cf4dc/frontend/src/sigilo-mark.png
 sources:
@@ -24,14 +24,14 @@ annotations:
   artifacthub.io/category: security
   artifacthub.io/changes: |
     - kind: fixed
-      description: Primeiro acesso no endereço HTTPS e redirecionamento da Route do OpenShift
+      description: Seletor de ingress do OpenShift na política de entrada do Gateway
     - kind: added
-      description: Ficheiros de values para kind, OpenShift e Kubernetes incluídos no pacote
+      description: Opção para desativar as NetworkPolicies do chart
   artifacthub.io/images: |
     - name: sigilo
-      image: docker.io/ceievfa/sigilo@sha256:8734b504958e471e1f8c3f181a30a0e44ba0c0e85b2c4cdd09da637bcb850087
+      image: docker.io/ceievfa/sigilo@sha256:b073629af2cbccd64ff611c0bb56d3174ecc3a70447ed4d6ed0aef2a80bda1f8
     - name: sigilo-valkey
-      image: docker.io/ceievfa/sigilo-valkey@sha256:79ea862cb4b53da5bf57fcbc50cddd617e1980da9277c8af599ca41481796bb5
+      image: docker.io/ceievfa/sigilo-valkey@sha256:4005808587187dbf983b14ed9dd070d024dee598e4b9db795c434f372db52e09
     - name: postgres
       image: docker.io/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     - name: lease-client
