@@ -117,6 +117,9 @@ valkey:
   sessions:
     maxMemoryMi: 64
 
+networkPolicy:
+  enabled: true # Use false para desativar todas as NetworkPolicies do chart.
+
 network:
   dns:
     # Valores vazios usam CoreDNS em Kubernetes ou o DNS padrão do OpenShift.
@@ -124,7 +127,7 @@ network:
     podLabels: {}
     ports: []
   ingress:
-    namespace: "" # obrigatório para Ingress e Gateway, openshift-ingress para Route
+    namespace: "" # Routes usam o seletor de ingress do OpenShift quando namespace e podLabels estão vazios
     podLabels: {} # vazio permite todos os pods do namespace selecionado
   identityEgressCIDRs: [] # saída TCP 443 do Gateway para o IdP. Vazio não cria permissão.
 

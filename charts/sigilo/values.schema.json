@@ -166,6 +166,12 @@
       },
       "required": ["payload", "sessions"]
     },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"enabled": {"type": "boolean"}},
+      "required": ["enabled"]
+    },
     "network": {
       "type": "object",
       "additionalProperties": false,
@@ -241,5 +247,5 @@
       "required": ["identityAdministration"]
     }
   },
-  "required": ["global", "images", "application", "exposure", "postgresql", "postgres", "valkey", "network", "security", "observability", "development"]
+  "required": ["global", "images", "application", "exposure", "postgresql", "postgres", "valkey", "networkPolicy", "network", "security", "observability", "development"]
 }
