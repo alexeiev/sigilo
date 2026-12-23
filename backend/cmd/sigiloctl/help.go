@@ -37,15 +37,40 @@ Examples (with SIGILO_TOKEN set for management commands)
   sigiloctl list -u https://sigilo.example -S active -n 10
   sigiloctl summary -u https://sigilo.example
   sigiloctl create --help
+  See "sigiloctl help create" for an Ansible example.
 `
 
 var commandExamples = map[string]string{
 	"create": `  sigiloctl create -u https://sigilo.example -e 30m --show-link
   secret_source | sigiloctl create --url https://sigilo.example --public --pipe-output | receiver
 
-Ansible: use ansible.builtin.command with --pipe-output, pass the secret via stdin,
-set SIGILO_TOKEN in the task environment, and read the link from the registered stdout.
-Set no_log: true on tasks that handle the secret, token, or link.`,
+Ansible (requires community.general for email)
+  - name: Create a one-time Sigilo link
+    ansible.builtin.command:
+      argv: [sigiloctl, create, --expire, 30m, --pipe-output]
+      stdin: "{{ sigilo_secret }}"
+      stdin_add_newline: false
+    environment:
+      SIGILO_ORIGIN: "{{ sigilo_url }}"
+      SIGILO_TOKEN: "{{ sigilo_token }}"
+      SIGILO_CA_FILE: "{{ sigilo_ca_file }}"
+    register: sigilo_created
+    no_log: true
+
+  - name: Email the Sigilo link
+    community.general.mail:
+      host: "{{ smtp_host }}"
+      port: 587
+      secure: starttls
+      sender: "{{ smtp_sender }}"
+      to: "{{ sigilo_recipient }}"
+      subject: "One-time Sigilo link"
+      body: "{{ sigilo_created.stdout }}"
+    no_log: true
+
+Use the CA PEM path on the host running sigiloctl. Omit SIGILO_CA_FILE if
+that host already trusts the issuing CA. Provide the secret and token
+through Ansible Vault or your automation platform's credentials.`,
 	"list":    "  sigiloctl list -u https://sigilo.example -S active -n 10",
 	"get":     "  sigiloctl get -u https://sigilo.example ID",
 	"summary": "  sigiloctl summary -u https://sigilo.example",
