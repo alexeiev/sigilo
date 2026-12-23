@@ -34,6 +34,7 @@ data:
     local   all all                  scram-sha-256
     hostssl all all 0.0.0.0/0        scram-sha-256
     hostssl all all ::/0             scram-sha-256
+{{- if .Values.networkPolicy.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -55,4 +56,5 @@ spec:
             matchLabels: {{- include "sigilo.selector" (dict "root" . "name" "lease") | nindent 14 }}
       ports:
         - {protocol: TCP, port: 5432}
+{{- end }}
 {{- end }}

@@ -1,3 +1,4 @@
+{{- if .Values.networkPolicy.enabled }}
 {{- $os := eq .Values.global.platform "openshift" }}
 {{- $type := include "sigilo.exposure" . }}
 {{- $dns := .Values.network.dns }}
@@ -31,7 +32,8 @@ spec:
         - {protocol: TCP, port: {{ if eq $name "core" }}9443{{ else }}6379{{ end }}}
 {{- end }}
 {{- if ne $type "none" }}
-{{- $ns := .Values.network.ingress.namespace }}
+{{- $ingress := .Values.network.ingress }}
+{{- $ns := $ingress.namespace }}
 {{- if eq $type "route" }}{{ $ns = default "openshift-ingress" $ns }}{{ end }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -46,8 +48,12 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
+              {{- if and (eq $type "route") (not $ingress.namespace) (not $ingress.podLabels) }}
+              policy-group.network.openshift.io/ingress: ""
+              {{- else }}
               kubernetes.io/metadata.name: {{ required "set network.ingress.namespace to the ingress controller namespace" $ns | quote }}
-          {{- with .Values.network.ingress.podLabels }}
+              {{- end }}
+          {{- with $ingress.podLabels }}
           podSelector:
             matchLabels: {{- toYaml . | nindent 14 }}
           {{- end }}
@@ -138,4 +144,5 @@ spec:
         {{- end }}
       ports: [{protocol: TCP, port: 443}]
     {{- end }}
+{{- end }}
 {{- end }}
